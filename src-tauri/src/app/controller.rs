@@ -331,6 +331,9 @@ struct State {
     /// The step counted after the last zoom messages, and when they were sent.
     zoom_sent: Option<(i32, Instant)>,
     zoom_range: Option<(f32, f32)>,
+    /// The camera has been on during this run. Streaming on demand turns it on by itself only
+    /// until then, so turning it off with the button still means off.
+    was_on: bool,
     problem: Option<String>,
     camera_missing: bool,
     notice: Option<Notice>,
@@ -430,6 +433,7 @@ impl Controller {
                 zoom: 1.0,
                 zoom_sent: None,
                 zoom_range: None,
+                was_on: false,
                 problem,
                 camera_missing,
                 notice: None,
@@ -669,6 +673,7 @@ impl Controller {
             return;
         }
         st.camera_on = on;
+        st.was_on |= on;
         st.notice = None;
         self.rebuild_pipeline(st);
     }
@@ -1042,10 +1047,17 @@ impl Controller {
         }
         self.preview.set_hidden(new.hide_preview);
         st.notice = None;
+        // Turning streaming on demand on also turns the camera on: it then waits for an app.
+        let turn_on = !old.stream_on_demand && new.stream_on_demand && !st.camera_on;
         if restart {
             self.rebuild_pipeline(st);
         } else {
             self.publish(&mut st);
+            drop(st);
+        }
+        if turn_on {
+            drop(_lifecycle);
+            self.set_camera_on(true);
         }
         Ok(())
     }
@@ -2334,7 +2346,11 @@ fn apply_wifi_forget(st: &mut State, forgotten: &mut Forgotten, id: &str) -> (Ve
 
 /// Whether the watcher observed a `not ready -> ready` transition that should auto-start.
 fn should_auto_start(was_ready: bool, now_ready: Option<&Device>, st: &State) -> bool {
-    !was_ready && now_ready.is_some() && st.settings.auto_start_camera && !st.camera_on
+    let phone_came = !was_ready && now_ready.is_some() && st.settings.auto_start_camera;
+    // Streaming on demand, the camera is on from the start (it waits for an app, not for the
+    // phone), unless it was turned off by hand since.
+    let on_demand = st.settings.stream_on_demand && !st.was_on;
+    (phone_came || on_demand) && !st.camera_on
 }
 
 /// Whether connecting a Wi-Fi phone should pin `settings.phone` to it.
