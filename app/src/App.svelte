@@ -127,6 +127,7 @@
 
   function waitingStage(s: Snapshot) {
     const kind = s.status?.kind;
+    if (kind === "standby") return { title: t("status.standby"), hint: t("status.standby.hint") };
     const ok = s.device?.state === "device" && !s.device.oldAndroid;
     if (ok && kind !== "error" && kind !== "noPicture" && kind !== "reconnecting") {
       return { title: t("preview.waiting"), hint: "" };

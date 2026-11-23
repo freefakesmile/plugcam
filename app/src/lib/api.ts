@@ -31,6 +31,8 @@ export interface Settings {
   micSource: MicSource;
   /** No live picture in the window (saves processor and graphics work); the camera keeps working. */
   hidePreview: boolean;
+  /** With the camera on, the phone streams only while an app has "Plugcam Camera" open. */
+  streamOnDemand: boolean;
   /** `null` = same as Windows. */
   language: string | null;
   checkUpdates: boolean;
@@ -83,6 +85,7 @@ export interface Crop {
 
 export type Status =
   | { kind: "waitingForDevice" }
+  | { kind: "standby" }
   | { kind: "connecting"; serial: string }
   | { kind: "streaming"; serial: string; device: string; width: number; height: number }
   | { kind: "listening"; serial: string; device: string }

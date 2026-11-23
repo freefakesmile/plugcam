@@ -40,6 +40,13 @@ const RETRY_DELAY: Duration = Duration::from_secs(2);
 const NO_PICTURE_RETRY_DELAY: Duration = Duration::from_secs(15);
 const STATS_PERIOD: Duration = Duration::from_secs(5);
 
+/// Streaming on demand: an app has to keep the camera open this long before the phone starts
+/// (apps also open it for a moment to read its formats), and the phone stops this long after the
+/// last app let go (switching apps, or leaving and joining a call, does not restart it).
+const DEMAND_START_AFTER: Duration = Duration::from_secs(1);
+const DEMAND_STOP_AFTER: Duration = Duration::from_secs(10);
+const DEMAND_POLL: Duration = Duration::from_millis(100);
+
 /// Seconds between key frames over Wi-Fi, so skipping ahead after a hiccup takes under a second.
 const WIFI_KEY_FRAME_INTERVAL: u32 = 1;
 /// Starting bit rate over Wi-Fi (the "Economy" one), unless the user's is lower.
@@ -107,6 +114,8 @@ pub struct PipelineConfig {
     pub color: ColorAdjust,
     /// Sides cut off the picture as shown; can change while streaming.
     pub crop: Crop,
+    /// Stream only while some app has "Plugcam Camera" open; can change while running.
+    pub on_demand: bool,
     /// Record the raw video stream (packets after the codec id) for test fixtures.
     pub dump: Option<PathBuf>,
     /// Where to offer frames for the app window's preview.
@@ -143,6 +152,8 @@ pub enum AudioStatus {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Status {
     WaitingForDevice,
+    /// Streaming on demand and no app has the camera open: the phone is not streaming.
+    Standby,
     Connecting { serial: String },
     Streaming { serial: String, device: String, width: u32, height: u32 },
     Listening { serial: String, device: String },
@@ -181,6 +192,7 @@ struct Shared {
     /// The phone to use when it is ready (and its plain-TCP hardware-serial guard); can change
     /// without restarting the stream.
     target: Mutex<(Option<String>, ExpectedHw)>,
+    on_demand: AtomicBool,
     video: Mutex<Option<TcpStream>>,
     audio: Mutex<Option<TcpStream>>,
     control: Mutex<Option<TcpStream>>,
@@ -202,6 +214,7 @@ impl Pipeline {
             color: AtomicU32::new(config.color.to_bits()),
             crop: AtomicU64::new(config.crop.to_bits()),
             target: Mutex::new((config.serial.clone(), config.expected_hw.clone())),
+            on_demand: AtomicBool::new(config.on_demand),
             video: Mutex::new(None),
             audio: Mutex::new(None),
             control: Mutex::new(None),
@@ -237,6 +250,12 @@ impl Pipeline {
 
     pub fn set_crop(&self, crop: Crop) {
         self.shared.crop.store(crop.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Stream only while an app has the camera open. Turned off, a waiting pipeline starts
+    /// streaming at once; turned on, a stream no app uses stops after `DEMAND_STOP_AFTER`.
+    pub fn set_on_demand(&self, on: bool) {
+        self.shared.on_demand.store(on, Ordering::Relaxed);
     }
 
     /// The phone to go back to after the stream breaks; the running stream is left alone.
@@ -306,7 +325,17 @@ fn run(config: PipelineConfig, vcam: Option<VirtualCamera>, shared: &Shared, on_
     // Phones the server refused as older than Android 12: starting it again will not help.
     let mut too_old: HashSet<String> = HashSet::new();
 
+    // Streaming on demand: an app had the camera open when the last session started, so going
+    // round again (an error, a phone that came back) need not wait for it to settle.
+    let mut in_use = false;
+
     while !stopped() {
+        if let Some(vcam) = &vcam
+            && !wait_for_app(vcam, shared, &mut status, in_use)
+        {
+            break;
+        }
+        in_use = true;
         let (preferred, expected_hw) = shared.target.lock().unwrap().clone();
         if matches!(expected_hw, ExpectedHw::Unverified)
             && preferred.as_deref().is_some_and(wifi::is_plain)
@@ -395,6 +424,15 @@ fn run(config: PipelineConfig, vcam: Option<VirtualCamera>, shared: &Shared, on_
         if stopped() {
             break;
         }
+        if let Err(StreamEnd::Unused) = result {
+            log::info!("no app has used the camera for {}s; the phone stops until one does", DEMAND_STOP_AFTER.as_secs());
+            if let Some(video) = &mut video {
+                video.black();
+            }
+            wifi_failures = 0;
+            in_use = false;
+            continue;
+        }
         if let Err(StreamEnd::Broken(e)) = &result
             && e.contains(server::OLD_ANDROID_ERROR)
         {
@@ -410,7 +448,7 @@ fn run(config: PipelineConfig, vcam: Option<VirtualCamera>, shared: &Shared, on_
                 video.dim();
             }
             match result {
-                Ok(()) | Err(StreamEnd::Congested) => pause(RETRY_DELAY),
+                Ok(()) | Err(StreamEnd::Congested | StreamEnd::Unused) => pause(RETRY_DELAY),
                 Err(StreamEnd::NoPicture) => {
                     status(Status::NoPicture { serial });
                     pause(NO_PICTURE_RETRY_DELAY);
@@ -438,7 +476,7 @@ fn run(config: PipelineConfig, vcam: Option<VirtualCamera>, shared: &Shared, on_
             wifi_rate.session_ended(streamed, congested);
         }
         match result {
-            Ok(()) | Err(StreamEnd::Congested) => {}
+            Ok(()) | Err(StreamEnd::Congested | StreamEnd::Unused) => {}
             Err(StreamEnd::NoPicture) => {
                 if let Some(video) = &mut video {
                     video.dim();
@@ -487,6 +525,52 @@ fn run(config: PipelineConfig, vcam: Option<VirtualCamera>, shared: &Shared, on_
     }
     status(Status::Stopped);
     vcam
+}
+
+/// Streaming on demand: returns once an app has had the camera open for `DEMAND_START_AFTER`
+/// (as soon as it is open when `in_use`), at once when streaming is not on demand, and `false`
+/// when the pipeline is stopped.
+fn wait_for_app(vcam: &VirtualCamera, shared: &Shared, status: &mut impl FnMut(Status), in_use: bool) -> bool {
+    let after = if in_use { Duration::ZERO } else { DEMAND_START_AFTER };
+    let mut opened = Hold::default();
+    let mut standby = false;
+    loop {
+        if shared.stop.load(Ordering::SeqCst) {
+            return false;
+        }
+        if !shared.on_demand.load(Ordering::Relaxed) {
+            return true;
+        }
+        let connected = vcam.is_connected();
+        if opened.held(connected, Instant::now(), after) {
+            if standby {
+                log::info!("an app opened the camera; starting the phone");
+            }
+            return true;
+        }
+        if !connected && !standby {
+            status(Status::Standby);
+            standby = true;
+        }
+        std::thread::sleep(DEMAND_POLL);
+    }
+}
+
+/// Whether a condition has held for a while without a break.
+#[derive(Default)]
+struct Hold {
+    since: Option<Instant>,
+}
+
+impl Hold {
+    /// Records the condition at `now`; true once it has been true for `after` in a row.
+    fn held(&mut self, condition: bool, now: Instant, after: Duration) -> bool {
+        if !condition {
+            self.since = None;
+            return false;
+        }
+        now.duration_since(*self.since.get_or_insert(now)) >= after
+    }
 }
 
 /// Connects a Wi-Fi phone that stopped answering again, a few times, as long as it is still
@@ -647,6 +731,8 @@ fn retry_delay(failures: u32) -> Duration {
 
 enum StreamEnd {
     NoPicture,
+    /// Streaming on demand and no app has used the camera for `DEMAND_STOP_AFTER`.
+    Unused,
     /// Frames kept arriving late: the network cannot carry this bit rate.
     Congested,
     Broken(String),
@@ -889,6 +975,11 @@ impl<'a> VideoOutput<'a> {
     fn dim(&mut self) {
         self.vcam.send_frame(self.converter.dim());
     }
+
+    /// Black, while no app uses the camera (streaming on demand).
+    fn black(&mut self) {
+        self.vcam.send_frame(self.converter.black());
+    }
 }
 
 /// Reads the video stream of one session. Returns `Ok` when stopped on request.
@@ -927,6 +1018,7 @@ fn stream_video(
         preview_conv: None,
         error_logged: false,
     };
+    let mut unused = Hold::default();
 
     loop {
         // A stop that came while the server was starting had no socket to shut down, and a
@@ -993,6 +1085,9 @@ fn stream_video(
                 .map_err(|e| e.to_string())?;
                 if let Some(e) = frame_error.take() {
                     return Err(e.into());
+                }
+                if shared.on_demand.load(Ordering::Relaxed) && unused.held(!vcam.is_connected(), Instant::now(), DEMAND_STOP_AFTER) {
+                    return Err(StreamEnd::Unused);
                 }
                 if progress.delivered && !stall_timeout_set {
                     socket.set_read_timeout(Some(stall_timeout)).map_err(|e| e.to_string())?;
@@ -1257,6 +1352,25 @@ mod tests {
                 assert_eq!(preview_bytes, received);
             }
         }
+    }
+
+    #[test]
+    fn hold_needs_the_condition_without_a_break() {
+        let t0 = Instant::now();
+        let s = |ms| t0 + Duration::from_millis(ms);
+        let after = Duration::from_millis(1000);
+        let mut h = Hold::default();
+        assert!(!h.held(true, s(0), after));
+        assert!(!h.held(true, s(900), after));
+        // A moment without it (an app only reading the camera's formats) starts over.
+        assert!(!h.held(false, s(950), after));
+        assert!(!h.held(true, s(1000), after));
+        assert!(!h.held(true, s(1900), after));
+        assert!(h.held(true, s(2000), after));
+        assert!(h.held(true, s(5000), after));
+        assert!(!h.held(false, s(5001), after));
+        // Zero means at once.
+        assert!(Hold::default().held(true, s(0), Duration::ZERO));
     }
 
     const MS: u64 = 1000;
