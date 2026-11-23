@@ -29,6 +29,8 @@ export interface Settings {
   micDevice: string | null;
   micGain: number;
   micSource: MicSource;
+  /** No live picture in the window (saves processor and graphics work); the camera keeps working. */
+  hidePreview: boolean;
   /** `null` = same as Windows. */
   language: string | null;
   checkUpdates: boolean;

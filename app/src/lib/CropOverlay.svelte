@@ -531,8 +531,7 @@
     padding: 0 14px;
     border: 1px solid rgb(255 255 255 / 0.25);
     border-radius: 15px;
-    background: rgb(0 0 0 / 0.6);
-    backdrop-filter: blur(8px);
+    background: rgb(0 0 0 / 0.7);
     color: #fff;
     font: inherit;
     font-size: 13px;

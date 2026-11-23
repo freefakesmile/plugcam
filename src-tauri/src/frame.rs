@@ -550,18 +550,23 @@ impl FrameConverter {
         self.src_bgr.resize(sw as usize * sh as usize * 3, 0);
         yuvutils_rs::yuv_nv12_to_bgr(&yuv, &mut self.src_bgr, sw * 3, range, matrix, YuvConversionMode::Balanced)?;
 
-        let picture: &[u8] = if self.rotation == 0 {
-            &self.src_bgr
-        } else {
-            let (pixels, _) = self.src_bgr.as_chunks::<3>();
-            rotate(pixels, sw as usize, sw as usize, sh as usize, self.rotation, &mut self.rotated);
-            self.rotated.as_flattened()
+        // Upside down is the picture flipped both ways, which the copy into the frame does on
+        // the way; only a quarter turn needs a pass of its own.
+        let (picture, flip, mirror): (&[u8], bool, bool) = match self.rotation {
+            0 => (&self.src_bgr, false, self.mirror),
+            180 => (&self.src_bgr, true, !self.mirror),
+            _ => {
+                let (pixels, _) = self.src_bgr.as_chunks::<3>();
+                rotate(pixels, sw as usize, sw as usize, sh as usize, self.rotation, &mut self.rotated);
+                (self.rotated.as_flattened(), false, self.mirror)
+            }
         };
 
         for (row_idx, row) in picture.chunks_exact(row_len).enumerate() {
+            let row_idx = if flip { place.height as usize - 1 - row_idx } else { row_idx };
             let row_start = start + row_idx * out_row_len;
             let dst = &mut self.out[row_start..row_start + row_len];
-            if self.mirror {
+            if mirror {
                 let (dst_pixels, _) = dst.as_chunks_mut::<3>();
                 let (src_pixels, _) = row.as_chunks::<3>();
                 for (d, s) in dst_pixels.iter_mut().zip(src_pixels.iter().rev()) {

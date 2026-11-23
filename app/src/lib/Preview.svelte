@@ -1,8 +1,8 @@
 <script lang="ts">
   // Live copy of what "Plugcam Camera" shows. Frames come as JPEG over a Tauri channel,
-  // and only while the window is visible.
+  // and only while the window is visible and the user has not hidden the preview.
   import { onMount } from "svelte";
-  import { Video, LoaderCircle, Crop as CropIcon } from "@lucide/svelte";
+  import { Video, LoaderCircle, Crop as CropIcon, Eye, EyeOff } from "@lucide/svelte";
   import { subscribePreview, onPreviewClear, setPreviewActive, setPreviewWidth, setCropPreview } from "./api";
   import type { Crop, CropAspect } from "./api";
   import type { Rotation } from "./cropGeometry";
@@ -26,6 +26,8 @@
     frame,
     picture,
     mic,
+    hidden,
+    onhidden,
   }: {
     streaming: boolean;
     cameraOn: boolean;
@@ -51,18 +53,23 @@
     picture: [number, number] | null;
     /** The phone microphone while it is live: the name apps pick and its voice level; `null` otherwise. */
     mic: { name: string; meter: MicMeter } | null;
+    /** The user hid the preview: no frames are made, the stage says so. */
+    hidden: boolean;
+    onhidden: (hidden: boolean) => void;
   } = $props();
 
   let canvas: HTMLCanvasElement;
   let hasFrame = $state(false);
   let drawing = false;
+  // Hidden by the user, except while the crop is edited: that needs the picture.
+  const suppressed = $derived(hidden && !cropEdit.active);
 
   onMount(() => {
     // A CPU-backed canvas: with GPU decoding of 40 JPEGs a second WebView2's GPU process holds
     // about 500 MB more memory for nothing.
     const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
     const subscribed = subscribePreview(async (jpeg) => {
-      if (drawing) return; // drop a frame rather than queue them
+      if (drawing || suppressed) return; // drop a frame rather than queue them
       drawing = true;
       try {
         const bitmap = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
@@ -120,7 +127,7 @@
   });
 
   $effect(() => {
-    if (!cameraOn) hasFrame = false;
+    if (!cameraOn || suppressed) hasFrame = false;
   });
 
   // Nothing to draw the frame on once the camera is off.
@@ -146,7 +153,14 @@
     </div>
   {:else if !hasFrame}
     <div class="empty">
-      {#if cameraOn}
+      {#if cameraOn && suppressed}
+        <EyeOff size={32} aria-hidden="true" />
+        <span class="title">{t("preview.hidden")}</span>
+        <span class="hint">{t("preview.hidden.hint")}</span>
+        <button class="show-btn" onclick={() => onhidden(false)}>
+          <Eye size={16} aria-hidden="true" />{t("preview.show")}
+        </button>
+      {:else if cameraOn}
         <LoaderCircle size={28} class="spin" aria-hidden="true" />
         <span class="title">{waiting.title}</span>
         {#if waiting.hint}<span class="hint">{waiting.hint}</span>{/if}
@@ -165,9 +179,14 @@
         {#if lag}<span class="chip-sep"></span><span class="chip-lag">{lag}</span>{/if}
         {#if mic}<span class="chip-sep"></span><MicGlyph size={14} level={mic.meter.level} hot={mic.meter.hot} stage />{/if}
       </div>
-      <button class="crop-btn" title={t("crop.edit")} aria-label={t("crop.edit")} onclick={() => startCropEdit(crop, cropAspect)}>
-        <CropIcon size={18} />
-      </button>
+      <div class="tools">
+        <button class="tool-btn" title={t("preview.hide")} aria-label={t("preview.hide")} onclick={() => onhidden(true)}>
+          <EyeOff size={18} />
+        </button>
+        <button class="tool-btn" title={t("crop.edit")} aria-label={t("crop.edit")} onclick={() => startCropEdit(crop, cropAspect)}>
+          <CropIcon size={18} />
+        </button>
+      </div>
     {/if}
   {/if}
 
@@ -263,10 +282,14 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  .crop-btn {
+  .tools {
     position: absolute;
     inset-block-start: 12px;
     inset-inline-end: 12px;
+    display: flex;
+    gap: 8px;
+  }
+  .tool-btn {
     display: grid;
     place-items: center;
     width: 32px;
@@ -280,15 +303,33 @@
     transition-property: opacity, scale, background-color;
     transition-duration: 150ms;
   }
-  .stage:hover .crop-btn,
-  .crop-btn:focus-visible {
+  .stage:hover .tool-btn,
+  .tool-btn:focus-visible {
     opacity: 1;
   }
-  .crop-btn:hover {
+  .tool-btn:hover {
     background: rgb(0 0 0 / 0.8);
   }
-  .crop-btn:active {
+  .tool-btn:active {
     scale: 0.94;
+  }
+  .show-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    height: 30px;
+    padding: 0 14px;
+    border: 1px solid rgb(255 255 255 / 0.25);
+    border-radius: 15px;
+    background: rgb(255 255 255 / 0.08);
+    color: #fff;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .show-btn:hover {
+    background: rgb(255 255 255 / 0.16);
   }
   .dot {
     width: 8px;

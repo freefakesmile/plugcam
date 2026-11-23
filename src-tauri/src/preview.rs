@@ -2,6 +2,7 @@
 //! stream shows every frame) and only while the window is visible. The pipeline offers the
 //! virtual camera frame or a smaller uncropped view during crop editing. The preview thread
 //! scales the frame to the window's width and encodes the JPEG.
+//! The user can hide the preview; then nothing of it is made, except while editing the crop.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -28,8 +29,11 @@ pub fn preview_size(vw: u32, vh: u32) -> (u32, u32) {
 
 #[derive(Default)]
 pub struct PreviewSlot {
+    /// The window is there to show it (open, not minimized).
     enabled: AtomicBool,
     uncropped: AtomicBool,
+    /// The user hid the preview (`Settings::hide_preview`); ignored while editing the crop.
+    hidden: AtomicBool,
     /// Width the window shows the picture at, in physical pixels; 0 = `MAX_WIDTH`.
     width: AtomicU32,
     inner: Mutex<Slot>,
@@ -51,8 +55,15 @@ impl PreviewSlot {
         self.enabled.store(on, Ordering::Relaxed);
     }
 
+    pub fn set_hidden(&self, hidden: bool) {
+        self.hidden.store(hidden, Ordering::Relaxed);
+    }
+
+    /// Whether frames are wanted: the window shows the preview and the user did not hide it
+    /// (or is editing the crop, which needs the picture).
     pub fn is_enabled(&self) -> bool {
         self.enabled.load(Ordering::Relaxed)
+            && (!self.hidden.load(Ordering::Relaxed) || self.uncropped.load(Ordering::Relaxed))
     }
 
     pub fn release(&self) {
@@ -202,6 +213,17 @@ mod tests {
         assert_eq!(slot.take(&mut buf, || panic!("unexpected release")), Some((2, 2)));
         assert_eq!(buf, [1; 12]);
         assert!(!slot.inner.lock().unwrap().fresh);
+
+        // Hidden by the user: nothing is copied, whatever the window says.
+        slot.set_hidden(true);
+        std::thread::sleep(INTERVAL);
+        slot.offer(&[3; 12], 2, 2);
+        assert!(!slot.inner.lock().unwrap().fresh);
+        // Editing the crop shows the picture even so.
+        slot.set_uncropped(true);
+        assert!(slot.is_enabled() && slot.wants_uncropped());
+        slot.offer(&[4; 12], 2, 2);
+        assert!(slot.inner.lock().unwrap().fresh);
     }
 
     #[test]

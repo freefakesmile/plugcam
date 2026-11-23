@@ -157,6 +157,8 @@
             mirror={snap.settings.mirror}
             frame={[snap.settings.vcamWidth, snap.settings.vcamHeight]}
             picture={shownPicture(snap)}
+            hidden={snap.settings.hidePreview}
+            onhidden={(hidePreview) => api.updateSettings({ hidePreview })}
             mic={micLive(snap) ? { name: micAppName(snap), meter: shownMeter } : null} />
           <p class="apps">{appsLine(snap)}</p>
         </div>

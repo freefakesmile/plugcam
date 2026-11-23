@@ -393,6 +393,8 @@ impl Controller {
         let audio_bus = AudioBus::new(meter.clone());
         audio_bus.set_gain(settings.mic_gain);
 
+        let preview = Arc::new(PreviewSlot::default());
+        preview.set_hidden(settings.hide_preview);
         let this = Arc::new(Self {
             app,
             lifecycle: Mutex::new(()),
@@ -433,7 +435,7 @@ impl Controller {
                 notice: None,
                 last_sent: None,
             }),
-            preview: Arc::new(PreviewSlot::default()),
+            preview,
             meter,
             audio_bus,
             adb,
@@ -1030,6 +1032,7 @@ impl Controller {
         if old.detailed_log != new.detailed_log {
             crate::diag::set_detailed(new.detailed_log);
         }
+        self.preview.set_hidden(new.hide_preview);
         st.notice = None;
         if restart {
             self.rebuild_pipeline(st);
