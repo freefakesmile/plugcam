@@ -12,6 +12,7 @@ pub mod decode;
 pub mod diag;
 #[cfg(windows)]
 pub mod ffdecode;
+pub mod flash;
 pub mod frame;
 pub mod pipeline;
 pub mod platform;

@@ -25,7 +25,7 @@
     ExternalLink,
   } from "@lucide/svelte";
   import * as api from "./api";
-  import type { Snapshot, CameraView, UpdateView, OutputAspect, TierOption } from "./api";
+  import type { Snapshot, CameraView, UpdateView, OutputAspect, TierOption, FlashKelvin, FlashLevel } from "./api";
   import { cropEdit } from "./cropEdit.svelte";
   import { t } from "./i18n";
   import { holdRepeat } from "./holdRepeat";
@@ -93,6 +93,20 @@
     "1:1": "quality.shape.square",
     "9:16": "quality.shape.portrait",
   } as const satisfies Record<OutputAspect, string>;
+  const FLASH_LABELS = {
+    3000: "flash.warm",
+    4500: "flash.neutral",
+    6500: "flash.daylight",
+    8000: "flash.cool",
+  } as const satisfies Record<FlashKelvin, string>;
+  async function setFlashKelvin(flashKelvin: FlashKelvin) {
+    await api.updateSettings({ flashKelvin });
+    if (snap.flash.on) await api.setFlash(true);
+  }
+  async function setFlashLevel(flashLevel: FlashLevel) {
+    await api.updateSettings({ flashLevel });
+    if (snap.flash.on) await api.setFlash(true);
+  }
   const sizeKey = (w: number, h: number) => `${w}x${h}`;
   const setSize = (size: [number, number]) => api.updateSettings({ vcamWidth: size[0], vcamHeight: size[1] });
   const has60 = $derived(snap.fpsOptions.some((o) => o.value === 60));
@@ -451,6 +465,28 @@
         disabled={!torchAvailable}
         onchange={(v) => api.setTorch(v)} />
     </div>
+  </section>
+
+  <section class="section">
+    <h2>{t("sec.light")}</h2>
+    <div class="card">
+      <Toggle
+        label={t("flash.toggle")}
+        hint={snap.flash.problem ? t(snap.flash.problem === "locked" ? "flash.locked" : "flash.failed") : t("flash.hint")}
+        checked={snap.flash.on}
+        disabled={!ready && !snap.flash.on}
+        onchange={(v) => api.setFlash(v).catch(() => {})} />
+    </div>
+    <Segmented
+      label={t("flash.temperature")}
+      value={s.flashKelvin}
+      onchange={setFlashKelvin}
+      options={api.FLASH_KELVINS.map((k) => ({ value: k, label: t(FLASH_LABELS[k]), title: `${k} K` }))} />
+    <Segmented
+      label={t("flash.level")}
+      value={s.flashLevel}
+      onchange={setFlashLevel}
+      options={api.FLASH_LEVELS.map((l) => ({ value: l, label: `${l}%` }))} />
   </section>
 
   <section class="section">

@@ -171,6 +171,7 @@ pub fn run() {
             subscribe_mic_level,
             update_settings,
             set_torch,
+            set_flash,
             zoom,
             set_zoom,
             dismiss_notice,
@@ -336,6 +337,13 @@ async fn update_settings(c: Ctl<'_>, patch: serde_json::Value) -> Result<(), Str
 #[tauri::command]
 fn set_torch(c: Ctl, on: bool) -> Result<(), String> {
     c.set_torch(on)
+}
+
+/// The screen flash on the phone (see `crate::flash`); talks to the phone, so off the UI thread.
+#[tauri::command]
+async fn set_flash(c: Ctl<'_>, on: bool) -> Result<(), String> {
+    let c = c.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || c.set_flash(on)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

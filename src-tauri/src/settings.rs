@@ -140,6 +140,13 @@ pub struct Settings {
     pub forgotten_wifi: Vec<String>,
     /// Write a detailed log to a file for bug reports (see `crate::diag`).
     pub detailed_log: bool,
+    /// Colour temperature of the screen flash, one of `flash::KELVINS`.
+    pub flash_kelvin: u32,
+    /// Strength of the screen flash in percent, one of `flash::LEVELS`.
+    pub flash_level: u32,
+    /// Phone settings the screen flash changed and has not put back yet (see `flash::Saved`).
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_option")]
+    pub flash_restore: Option<crate::flash::Saved>,
 }
 
 fn default_mic_gain() -> u16 {
@@ -147,6 +154,16 @@ fn default_mic_gain() -> u16 {
 }
 
 fn lenient_crop_aspect<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<CropAspect>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
+/// A value that does not parse is dropped, rather than the whole settings file.
+fn lenient_option<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).ok())
 }
@@ -217,6 +234,9 @@ impl Default for Settings {
             wifi_phones: Vec::new(),
             forgotten_wifi: Vec::new(),
             detailed_log: false,
+            flash_kelvin: crate::flash::DEFAULT_KELVIN,
+            flash_level: crate::flash::DEFAULT_LEVEL,
+            flash_restore: None,
         }
     }
 }
@@ -269,6 +289,12 @@ impl Settings {
         }
         self.bitrate_mbps = self.bitrate_mbps.map(|b| b.clamp(4, 40));
         self.mic_gain = self.mic_gain.min(200);
+        if !crate::flash::KELVINS.contains(&self.flash_kelvin) {
+            self.flash_kelvin = d.flash_kelvin;
+        }
+        if !crate::flash::LEVELS.contains(&self.flash_level) {
+            self.flash_level = d.flash_level;
+        }
         self.color = self.color.clamped();
         self.crop = self.crop.clamped();
         if self.crop_aspect.is_none() {
@@ -448,6 +474,50 @@ mod tests {
     }
 
     #[test]
+    fn flash_kelvin_round_trips_and_falls_back_to_daylight() {
+        for flash_kelvin in crate::flash::KELVINS {
+            let settings = Settings { flash_kelvin, ..Settings::default() };
+            let json = serde_json::to_value(&settings).unwrap();
+            assert_eq!(json["flashKelvin"], flash_kelvin);
+            assert_eq!(serde_json::from_value::<Settings>(json).unwrap().sanitized(), settings);
+        }
+        let load = |json: &str| serde_json::from_str::<Settings>(json).unwrap().sanitized().flash_kelvin;
+        assert_eq!(load("{}"), 6500);
+        assert_eq!(load(r#"{"flashKelvin": 5000}"#), 6500);
+        assert_eq!(load(r#"{"flashKelvin": 3000}"#), 3000);
+
+        for flash_level in crate::flash::LEVELS {
+            let settings = Settings { flash_level, ..Settings::default() };
+            let json = serde_json::to_value(&settings).unwrap();
+            assert_eq!(json["flashLevel"], flash_level);
+            assert_eq!(serde_json::from_value::<Settings>(json).unwrap().sanitized(), settings);
+        }
+        let level = |json: &str| serde_json::from_str::<Settings>(json).unwrap().sanitized().flash_level;
+        assert_eq!(level("{}"), 100);
+        assert_eq!(level(r#"{"flashLevel": 60}"#), 100);
+        assert_eq!(level(r#"{"flashLevel": 50}"#), 50);
+    }
+
+    #[test]
+    fn flash_restore_survives_a_save_and_is_left_out_when_empty() {
+        let saved = crate::flash::Saved {
+            serial: "RF8M32CAJ7J".into(),
+            brightness_mode: "1".into(),
+            brightness: "97".into(),
+            screen_off_timeout: "120000".into(),
+            auto_rotate: "1".into(),
+            rotation: "0".into(),
+        };
+        let settings = Settings { flash_restore: Some(saved), ..Settings::default() };
+        let json = serde_json::to_value(&settings).unwrap();
+        assert_eq!(json["flashRestore"]["brightnessMode"], "1");
+        assert_eq!(serde_json::from_value::<Settings>(json).unwrap().sanitized(), settings);
+        assert!(serde_json::to_value(Settings::default()).unwrap().get("flashRestore").is_none());
+        let s: Settings = serde_json::from_str(r#"{"mirror": true, "flashRestore": {"serial": 5}}"#).unwrap();
+        assert!(s.mirror && s.flash_restore.is_none());
+    }
+
+    #[test]
     fn output_sizes_round_trip_through_tier_and_aspect() {
         let sizes = [
             [(1280, 720), (960, 720), (720, 720), (720, 1280)],
@@ -497,6 +567,7 @@ mod tests {
             fps: 60,
             allow_high_speed: true,
             crop,
+            flash_kelvin: 3000,
             crop_aspect: Some(CropAspect::Frame),
             ..Settings::default()
         };

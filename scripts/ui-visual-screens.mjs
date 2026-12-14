@@ -61,7 +61,7 @@ export function createSnapshot(language, version) {
       autoStartCamera: false, micEnabled: false, micDevice: null, micGain: 100, micSource: "auto",
       language: null, checkUpdates: true, lastSeenVersion: version,
       phone: null, phoneName: null, detailedLog: false,
-      hidePreview: false, streamOnDemand: false, micFeature: false,
+      hidePreview: false, streamOnDemand: false, micFeature: false, flashKelvin: 6500, flashLevel: 100,
     },
     micOn: false, mic: { available: false, supported: false, status: { kind: "unsupported" }, device: null, devices: [], backend: null, install: { kind: "idle" } },
     cameraOn: true, status: { kind: "streaming", serial: device.serial, device: device.name, width: 1920, height: 1080 },
@@ -85,7 +85,7 @@ export function createSnapshot(language, version) {
     torch: false, fps: 30, bitrate: 12_000_000, pickedWifi: false, zoom: 1, zoomRange: [0.5, 5],
     lagMs: null,
     problem: null, notice: null, portable: true, cameraMissing: false, mica: false,
-    os: "windows", language, systemLanguage: language,
+    os: "windows", language, systemLanguage: language, flash: { on: false, problem: null },
   };
 }
 

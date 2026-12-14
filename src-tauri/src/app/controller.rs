@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -17,6 +17,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::adb::{self, Adb, Device, DeviceEvent, MdnsKind, MdnsService};
+use crate::flash::{self, AdbPhone, FlashError, Saved};
 use crate::audio::{AudioBus, MeterSlot};
 use crate::pipeline::{AudioStatus, ExpectedHw, Pipeline, PipelineConfig, PipelineMic, Status};
 use crate::platform::Os;
@@ -139,6 +140,32 @@ pub struct Snapshot {
     pub language: String,
     /// What "same as Windows" means on this PC.
     pub system_language: String,
+    /// The screen flash on the phone.
+    pub flash: FlashView,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlashView {
+    pub on: bool,
+    /// Why the last try to turn it on failed.
+    pub problem: Option<FlashProblem>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FlashProblem {
+    /// The lock screen would cover the light.
+    Locked,
+    Failed,
+}
+
+/// The flash shining on a phone: what to put back, the viewer showing the colour, and how.
+struct Lit {
+    saved: Saved,
+    viewer: Option<String>,
+    kelvin: u32,
+    level: u32,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -341,6 +368,7 @@ struct State {
     camera_missing: bool,
     notice: Option<Notice>,
     last_sent: Option<Snapshot>,
+    flash: FlashView,
 }
 
 struct DeviceWatch {
@@ -373,6 +401,10 @@ pub struct Controller {
     mica: bool,
     /// Windows locale, e.g. `ru-RU`.
     system_locale: String,
+    /// The screen flash, when on. Taken before `state`; held while adb talks to the phone.
+    flash: Mutex<Option<Lit>>,
+    /// Putting back the settings of a phone lit before it went away (or the app quit).
+    flash_restoring: AtomicBool,
 }
 
 impl Controller {
@@ -442,6 +474,7 @@ impl Controller {
                 camera_missing,
                 notice: None,
                 last_sent: None,
+                flash: FlashView::default(),
             }),
             preview,
             meter,
@@ -457,6 +490,8 @@ impl Controller {
             paired: Mutex::new(None),
             mica: platform::mica_supported(),
             system_locale: sys_locale::get_locale().unwrap_or_default(),
+            flash: Mutex::new(None),
+            flash_restoring: AtomicBool::new(false),
         });
 
         let c = this.clone();
@@ -646,6 +681,7 @@ impl Controller {
             mica: self.mica,
             language: i18n::resolve(st.settings.language.as_deref(), &self.system_locale).into(),
             system_language: i18n::resolve(None, &self.system_locale).into(),
+            flash: st.flash,
         }
     }
 
@@ -1122,6 +1158,134 @@ impl Controller {
         Ok(())
     }
 
+    /// Turns the screen flash on the active phone on or off; on while on takes up the colour and
+    /// strength chosen since.
+    pub fn set_flash(&self, on: bool) -> Result<(), String> {
+        let mut lit = self.flash.lock().unwrap();
+        let Some(adb) = self.adb.as_ref() else {
+            return if on { Err(ADB_MISSING.into()) } else { Ok(()) };
+        };
+        let (serial, kelvin, level) = {
+            let st = self.state.lock().unwrap();
+            let active = st.active(&self.forgotten.lock().unwrap()).filter(|d| d.is_ready()).map(|d| d.serial.clone());
+            (active, st.settings.flash_kelvin, st.settings.flash_level)
+        };
+        if let Some(current) = lit.as_mut().filter(|l| on && serial.as_deref() == Some(l.saved.serial.as_str())) {
+            let phone = AdbPhone { adb, serial: &current.saved.serial };
+            let changed = if current.kelvin != kelvin {
+                flash::close(&phone, current.viewer.as_deref())
+                    .and_then(|()| flash::show(&phone, kelvin, level))
+                    .map(|viewer| current.viewer = viewer)
+            } else if current.level != level {
+                flash::set_level(&phone, level)
+            } else {
+                Ok(())
+            };
+            if let Err(e) = &changed {
+                log::warn!("flash: new colour or strength: {e}");
+            } else {
+                (current.kelvin, current.level) = (kelvin, level);
+            }
+            return changed;
+        }
+        if let Some(old) = lit.take() {
+            self.put_flash_back(adb, &old.saved, old.viewer.as_deref());
+        }
+        if !on {
+            self.show_flash(FlashView::default());
+            return Ok(());
+        }
+
+        let serial = serial.ok_or("no phone is ready")?;
+        let phone = AdbPhone { adb, serial: &serial };
+        let failed = |problem, e: String| {
+            log::warn!("flash: {e}");
+            self.show_flash(FlashView { on: false, problem: Some(problem) });
+            Err(e)
+        };
+        let saved = match flash::prepare(&phone, &serial) {
+            Ok(saved) => saved,
+            Err(FlashError::Locked) => return failed(FlashProblem::Locked, "the phone is locked".into()),
+            Err(FlashError::Failed(e)) => return failed(FlashProblem::Failed, e),
+        };
+        // Kept in the settings file first, so the phone gets its settings back even if it goes
+        // away or the app ends while lit.
+        self.remember_flash(Some(saved.clone()));
+        match flash::light(&phone, kelvin, level) {
+            Ok(viewer) => {
+                log::info!(
+                    "flash: on at {kelvin} K, {level}% (was brightness {} mode {})",
+                    saved.brightness,
+                    saved.brightness_mode
+                );
+                *lit = Some(Lit { saved, viewer, kelvin, level });
+                self.show_flash(FlashView { on: true, problem: None });
+                Ok(())
+            }
+            Err(e) => {
+                self.put_flash_back(adb, &saved, None);
+                failed(FlashProblem::Failed, e)
+            }
+        }
+    }
+
+    /// Puts a phone's settings back and forgets them; an unreachable phone keeps them for later.
+    fn put_flash_back(&self, adb: &Adb, saved: &Saved, viewer: Option<&str>) {
+        let phone = AdbPhone { adb, serial: &saved.serial };
+        if let Err(e) = flash::close(&phone, viewer) {
+            log::debug!("flash: closing the viewer: {e}");
+        }
+        match flash::restore(&phone, saved) {
+            Ok(()) => {
+                log::info!("flash: brightness {} mode {} put back", saved.brightness, saved.brightness_mode);
+                self.remember_flash(None);
+            }
+            Err(e) => log::warn!("flash: putting the phone's brightness back: {e}; again once it is back"),
+        }
+    }
+
+    fn remember_flash(&self, saved: Option<Saved>) {
+        let mut st = self.state.lock().unwrap();
+        if st.settings.flash_restore != saved {
+            st.settings.flash_restore = saved;
+            self.save(&st.settings);
+        }
+    }
+
+    fn show_flash(&self, view: FlashView) {
+        let mut st = self.state.lock().unwrap();
+        st.flash = view;
+        self.publish(&mut st);
+    }
+
+    /// Ends the flash when its phone is no longer the active ready one, and puts back the
+    /// settings left behind on a phone that is ready again. Runs with `state` held, so the
+    /// work goes to a thread.
+    fn follow_flash(self: &Arc<Self>, st: &State, active_ready: Option<&str>) {
+        // Busy turning on or off: the next device check looks again.
+        let Ok(lit) = self.flash.try_lock() else { return };
+        if let Some(lit) = lit.as_ref() {
+            if active_ready != Some(lit.saved.serial.as_str()) {
+                let c = self.clone();
+                std::thread::spawn(move || c.set_flash(false));
+            }
+            return;
+        }
+        let Some(saved) = &st.settings.flash_restore else { return };
+        let back = st.devices.iter().any(|d| d.serial == saved.serial && d.is_ready());
+        if back && !self.flash_restoring.swap(true, Ordering::SeqCst) {
+            let c = self.clone();
+            std::thread::spawn(move || {
+                let lit = c.flash.lock().unwrap();
+                let pending = c.state.lock().unwrap().settings.flash_restore.clone();
+                if let (None, Some(saved), Some(adb)) = (lit.as_ref(), pending, c.adb.as_ref()) {
+                    c.put_flash_back(adb, &saved, None);
+                }
+                c.flash_restoring.store(false, Ordering::SeqCst);
+            });
+        }
+    }
+
     pub fn dismiss_notice(&self) {
         let mut st = self.state.lock().unwrap();
         st.notice = None;
@@ -1152,6 +1316,9 @@ impl Controller {
 
     /// Before the app exits: stop streaming and release the virtual devices.
     pub fn shutdown(&self) {
+        if let Err(e) = self.set_flash(false) {
+            log::warn!("flash: turning off: {e}");
+        }
         let watch = self.device_watch.lock().unwrap().take();
         drop(watch);
         let _lifecycle = self.lifecycle.lock().unwrap();
@@ -1296,6 +1463,7 @@ impl Controller {
                 _ => {}
             }
         }
+        self.follow_flash(&st, now_ready.as_ref().map(|d| d.serial.as_str()));
         self.publish(&mut st);
         drop(st);
         if mic_lost {
@@ -2990,6 +3158,7 @@ mod tests {
             mica: false,
             language: "en".into(),
             system_language: "en".into(),
+            flash: FlashView::default(),
         }
     }
 
@@ -3289,6 +3458,7 @@ mod tests {
             camera_missing: false,
             notice: None,
             last_sent: None,
+            flash: FlashView::default(),
         }
     }
 
