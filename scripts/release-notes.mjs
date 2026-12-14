@@ -276,7 +276,9 @@ export function renderReleaseBody({ tag, prevTag = null, repo = DEFAULT_REPO, no
   sections.push(`## Download\n\n${rows.join('\n')}`);
 
   if (hasWindows) {
-    sections.push('Already have Plugcam on Windows? It offers the update by itself — click *Update* (to check right away: *Settings → Updates → Check now*, then *Update*).');
+    sections.push(repo === DEFAULT_REPO
+      ? 'Already have Plugcam on Windows? It offers the update by itself — click *Update* (to check right away: *Settings → Updates → Check now*, then *Update*).'
+      : 'Already have Plugcam on Windows? Run the installer: it replaces the installed copy and keeps its settings. This fork\'s builds do not update themselves.');
   }
 
   const noteLines = [];
@@ -319,7 +321,9 @@ export function renderReleaseBody({ tag, prevTag = null, repo = DEFAULT_REPO, no
   if (ru) {
     const ruSplit = splitLead(ru);
     const ruInstallParts = [];
-    if (hasWindows) ruInstallParts.push('для Windows выберите «Installer (.exe)» в таблице выше (если Plugcam уже установлен, он предложит обновление сам — нажмите «Обновить», или «Настройки → Обновления → Проверить сейчас» и затем «Обновить»)');
+    if (hasWindows) ruInstallParts.push(repo === DEFAULT_REPO
+      ? 'для Windows выберите «Installer (.exe)» в таблице выше (если Plugcam уже установлен, он предложит обновление сам — нажмите «Обновить», или «Настройки → Обновления → Проверить сейчас» и затем «Обновить»)'
+      : 'для Windows выберите «Installer (.exe)» в таблице выше: он заменит установленный Plugcam и сохранит настройки (сборки этого форка сами не обновляются)');
     if (hasLinux) ruInstallParts.push('для Linux — `.deb` (Debian/Ubuntu/Mint) или AppImage; для виртуальной камеры нужен `v4l2loopback`');
     const ruBlocks = [];
     if (ruSplit.lead) ruBlocks.push(ruSplit.lead);
