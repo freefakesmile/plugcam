@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Qwinty/plugcam/releases/latest"><img src="https://img.shields.io/github/v/release/Qwinty/plugcam?include_prereleases&label=download&color=0a64c2" alt="Download"></a>
+  <a href="https://github.com/freefakesmile/plugcam/releases/latest"><img src="https://img.shields.io/github/v/release/freefakesmile/plugcam?include_prereleases&label=download&color=0a64c2" alt="Download"></a>
   <a href="https://qwinty.github.io/plugcam/"><img src="https://img.shields.io/badge/website-qwinty.github.io-0a64c2" alt="Website"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0a64c2" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/Linux-x86--64-0a64c2" alt="Linux, x86-64">
@@ -38,6 +38,47 @@
   <a href="docs/readme/README.zh-CN.md">简体中文</a> ·
   <a href="docs/readme/README.ja.md">日本語</a>
 </p>
+
+> [!NOTE]
+> **About this fork.** Upstream [Qwinty/plugcam](https://github.com/Qwinty/plugcam) v0.4.1 with
+> everything it has, plus video decoding with [FFmpeg](https://ffmpeg.org) on the graphics chip and
+> a few things on top, all aimed at using less of the processor without taking anything away.
+> [Download](https://github.com/freefakesmile/plugcam/releases/latest) the installer or the
+> portable zip; this fork's builds do not update themselves, new versions are published on the
+> Releases page.
+
+## What this fork changes
+
+- **FFmpeg instead of Windows' decoder.** `plugcam_dec.dll` (1 MB: FFmpeg 9.1 with only the H.264
+  decoder and Direct3D 12 video decoding) turns the stream into pictures; Windows' decoder takes
+  over where that does not work. A crop is cut out and scaled on the graphics chip as well.
+  [How it works and how to build it](docs/decoder.md). Proposed upstream as an optional download:
+  [Qwinty/plugcam#71](https://github.com/Qwinty/plugcam/issues/71).
+- **Turning and mirroring cost half as much.** The picture is turned while it is still NV12, with
+  SSE2, and converted straight into the frame (also offered upstream,
+  [Qwinty/plugcam#70](https://github.com/Qwinty/plugcam/pull/70)).
+- **Stream only while an app uses the camera** (optional, *Settings → Startup*): the phone's camera
+  turns on when Zoom, Meet or another app opens "Plugcam Camera" and off when the app lets go, so
+  Plugcam can stay on in the tray all day.
+- **The phone microphone is optional** (*Settings → Microphone*, off by default). Off, there is no
+  microphone button, tray item or setup, and Plugcam does not touch audio devices at all.
+- **A button hides the preview** while the camera keeps working.
+
+Measured on an Intel Core i7-13700K with an NVIDIA RTX 3080 Ti, Galaxy S10 over USB, 1080p at
+30 fps, Plugcam's whole process tree with `scripts/measure.ps1` (% of 16 threads), an app reading
+the camera:
+
+| | Upstream v0.4.1 | This fork |
+|---|---|---|
+| Streaming, window in the tray | 3.1% | **0.7–0.9%** |
+| Same, turned 270°, mirrored and cropped | 3.6% | **0.8–1.3%** |
+| Window open with the preview, turned and cropped | 6.2% | **3.2%** |
+| Camera on, no app reading it | 2.9% | **0.25%**, or 0% with the phone's camera off (on demand) |
+| Decoding one frame | ~10 ms | **~3.5 ms** |
+
+The picture is the same: the decoded and converted frames are identical byte for byte. These
+gains were measured on NVIDIA graphics; on AMD or Intel graphics Windows' decoder may already be
+cheaper, so the difference there may be smaller.
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/210a2276-381a-4d6c-aeb7-60f995049b4e" width="800" alt="Plugcam demo: turning the camera on, zoom, crop, aspect ratios, and phone microphone">

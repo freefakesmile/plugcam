@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Qwinty/plugcam/releases/latest"><img src="https://img.shields.io/github/v/release/Qwinty/plugcam?include_prereleases&label=download&color=0a64c2" alt="Скачать"></a>
+  <a href="https://github.com/freefakesmile/plugcam/releases/latest"><img src="https://img.shields.io/github/v/release/freefakesmile/plugcam?include_prereleases&label=download&color=0a64c2" alt="Скачать"></a>
   <a href="https://qwinty.github.io/plugcam/ru/"><img src="https://img.shields.io/badge/website-qwinty.github.io-0a64c2" alt="Сайт"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0a64c2" alt="Windows 10 и 11">
   <img src="https://img.shields.io/badge/Linux-x86--64-0a64c2" alt="Linux, x86-64">
@@ -37,6 +37,14 @@
   <a href="README.zh-CN.md">简体中文</a> ·
   <a href="README.ja.md">日本語</a>
 </p>
+
+> [!NOTE]
+> **Об этом форке.** Это [Qwinty/plugcam](https://github.com/Qwinty/plugcam) v0.4.1 со всеми его
+> возможностями, плюс декодирование видео через [FFmpeg](https://ffmpeg.org) на графическом чипе и
+> несколько доработок сверху — всё ради меньшей нагрузки на процессор, ничего не убирая.
+> [Скачайте](https://github.com/freefakesmile/plugcam/releases/latest) установщик или portable-архив;
+> сборки форка не обновляются сами, новые версии публикуются на странице Releases. Подробности и
+> замеры — в [английском README](../../README.md#what-this-fork-changes).
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/210a2276-381a-4d6c-aeb7-60f995049b4e" width="800" alt="Демо Plugcam: включение камеры, зум, кадрирование, соотношения сторон и микрофон телефона">
