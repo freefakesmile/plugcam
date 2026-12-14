@@ -211,6 +211,12 @@ fn is_config(data: &[u8]) -> bool {
     }) && any
 }
 
+impl Drop for FfDecoder {
+    fn drop(&mut self) {
+        unsafe { (self.close)(self.handle) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::is_config;
@@ -221,11 +227,5 @@ mod tests {
         assert!(!is_config(&[0, 0, 0, 1, 0x67, 1, 0, 0, 1, 0x65, 9, 9]));
         assert!(!is_config(&[0, 0, 0, 1, 0x41, 1, 2, 3]));
         assert!(!is_config(&[1, 2, 3]));
-    }
-}
-
-impl Drop for FfDecoder {
-    fn drop(&mut self) {
-        unsafe { (self.close)(self.handle) }
     }
 }

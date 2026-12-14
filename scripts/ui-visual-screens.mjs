@@ -61,8 +61,9 @@ export function createSnapshot(language, version) {
       autoStartCamera: false, micEnabled: false, micDevice: null, micGain: 100, micSource: "auto",
       language: null, checkUpdates: true, lastSeenVersion: version,
       phone: null, phoneName: null, detailedLog: false,
+      hidePreview: false, streamOnDemand: false, micFeature: false,
     },
-    micOn: false, mic: { supported: false, status: { kind: "unsupported" }, device: null, devices: [], backend: null, install: { kind: "idle" } },
+    micOn: false, mic: { available: false, supported: false, status: { kind: "unsupported" }, device: null, devices: [], backend: null, install: { kind: "idle" } },
     cameraOn: true, status: { kind: "streaming", serial: device.serial, device: device.name, width: 1920, height: 1080 },
     device, devices: [device], wifiPhones: [{ id: "wifi-galaxy", name: "Galaxy S24 Ultra", serial: null, plain: false, picked: false }],
     cameras: [
@@ -106,9 +107,9 @@ export const FIXTURES = {
   settingsMic(base) {
     return {
       ...base,
-      settings: { ...base.settings, micEnabled: true },
+      settings: { ...base.settings, micEnabled: true, micFeature: true },
       micOn: true,
-      mic: { ...base.mic, supported: true, status: { kind: "live" }, device: cable, devices: [cable], backend: "wasapi" },
+      mic: { ...base.mic, available: true, supported: true, status: { kind: "live" }, device: cable, devices: [cable], backend: "wasapi" },
     };
   },
   /**
@@ -157,6 +158,7 @@ export const FIXTURES = {
 /** @type {import("../app/src/lib/api.ts").UpdateView} */
 export const UPDATE = {
   phase: "available", version: "9.0.0", notes: null, progress: null, error: null, portable: true, manual: false,
+  enabled: true, releasesUrl: "https://github.com/freefakesmile/plugcam/releases",
 };
 
 // A static QR encoding "Plugcam visual fixture". It cannot pair a real phone.
