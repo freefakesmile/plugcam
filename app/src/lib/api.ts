@@ -46,6 +46,19 @@ export interface Settings {
   phoneName?: string | null;
   /** Write a detailed log to a file for bug reports. */
   detailedLog: boolean;
+  /** Colour temperature of the screen flash. */
+  flashKelvin: FlashKelvin;
+}
+
+/** Colour temperatures the screen flash offers, warm to cool (`flash::KELVINS`). */
+export const FLASH_KELVINS = [3000, 4500, 6500, 8000] as const;
+export type FlashKelvin = (typeof FLASH_KELVINS)[number];
+
+/** The screen flash: the phone's screen as a light at full brightness. */
+export interface FlashView {
+  on: boolean;
+  /** Why the last try to turn it on failed. */
+  problem: "locked" | "failed" | null;
 }
 
 /** Picture adjustments made on the PC, each from -100 to 100. */
@@ -249,6 +262,7 @@ export interface Snapshot {
   language: string;
   /** What "same as the system" resolves to. */
   systemLanguage: string;
+  flash: FlashView;
 }
 
 export const getState = () => invoke<Snapshot>("get_state");
@@ -284,6 +298,8 @@ export const wifiForget = (id: string) => invoke<void>("wifi_forget", { id });
 /** Saves a bug report to Downloads and opens the new-issue form; returns the file's path. */
 export const saveReport = () => invoke<string>("save_report");
 export const openLogFolder = () => invoke<void>("open_log_folder");
+/** Turns the screen flash on or off; on while on takes up a new colour temperature. */
+export const setFlash = (on: boolean) => invoke<void>("set_flash", { on });
 
 export type UpdatePhase = "idle" | "checking" | "upToDate" | "available" | "downloading" | "installing" | "error";
 
