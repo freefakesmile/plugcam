@@ -327,6 +327,8 @@ pub struct FrameConverter {
     /// The NV12 planes turned (and mirrored) as shown, before converting.
     turned_y: Vec<u8>,
     turned_uv: Vec<[u8; 2]>,
+    /// The last rows of a picture with bars at its sides (see `convert`).
+    tail_bgr: Vec<u8>,
     resizer: Resizer,
 }
 
@@ -352,6 +354,7 @@ impl FrameConverter {
             rotated: Vec::new(),
             turned_y: Vec::new(),
             turned_uv: Vec::new(),
+            tail_bgr: Vec::new(),
             resizer: Resizer::new(),
         }
     }
@@ -565,26 +568,50 @@ impl FrameConverter {
                 false,
             ))
         } else if self.rotation == 0 {
-            Some((yuv, self.mirror))
+            Some((yuv.clone(), self.mirror))
         } else {
             None
         };
         if let Some((image, mirror)) = direct {
-            // yuvutils walks pairs of whole strides, then uses the remainder for an odd last row.
+            // yuvutils wants a whole stride for every pair of rows it writes, and only the
+            // remainder for an odd last row. A picture with bars at its sides that reaches the
+            // bottom of the frame has no whole stride after its last rows: those go through a
+            // small buffer.
             let rows = image.height as usize;
-            let len = if rows.is_multiple_of(2) { out_row_len * rows } else { out_row_len * (rows - 1) + row_len };
-            if let Some(dst) = self.out.get_mut(start..start + len) {
-                yuvutils_rs::yuv_nv12_to_bgr(&image, dst, out_row_len as u32, range, matrix, YuvConversionMode::Balanced)?;
-                if mirror {
-                    for row in dst.chunks_mut(out_row_len) {
-                        row[..row_len].as_chunks_mut::<3>().0.reverse();
-                    }
-                }
-                return Ok(&self.out);
+            let len = |rows: usize| if rows.is_multiple_of(2) { out_row_len * rows } else { out_row_len * (rows - 1) + row_len };
+            // An odd row count always fits, so a short one is even and at least 2.
+            let head = if start + len(rows) <= self.out.len() { rows } else { rows - 2 };
+            // yuvutils wants each plane exactly as long as the rows it converts.
+            let (ys, uvs) = (image.y_stride as usize, image.uv_stride as usize);
+            let rows_of = |from: usize, to: usize| YuvBiPlanarImage {
+                y_plane: &image.y_plane[ys * from..ys * to],
+                uv_plane: &image.uv_plane[uvs * from / 2..uvs * to.div_ceil(2)],
+                height: (to - from) as u32,
+                ..image
+            };
+            if head > 0 {
+                let part = rows_of(0, head);
+                let dst = &mut self.out[start..start + len(head)];
+                yuvutils_rs::yuv_nv12_to_bgr(&part, dst, out_row_len as u32, range, matrix, YuvConversionMode::Balanced)?;
             }
+            if head < rows {
+                let tail = rows_of(head, rows);
+                self.tail_bgr.resize(row_len * (rows - head), 0);
+                yuvutils_rs::yuv_nv12_to_bgr(&tail, &mut self.tail_bgr, row_len as u32, range, matrix, YuvConversionMode::Balanced)?;
+                for (i, row) in self.tail_bgr.chunks_exact(row_len).enumerate() {
+                    let at = start + (head + i) * out_row_len;
+                    self.out[at..at + row_len].copy_from_slice(row);
+                }
+            }
+            if mirror {
+                for i in 0..rows {
+                    let at = start + i * out_row_len;
+                    self.out[at..at + row_len].as_chunks_mut::<3>().0.reverse();
+                }
+            }
+            return Ok(&self.out);
         }
 
-        let yuv = YuvBiPlanarImage { y_plane, y_stride: sw, uv_plane, uv_stride: sw.div_ceil(2) * 2, width: sw, height: sh };
         self.src_bgr.resize(sw as usize * sh as usize * 3, 0);
         yuvutils_rs::yuv_nv12_to_bgr(&yuv, &mut self.src_bgr, sw * 3, range, matrix, YuvConversionMode::Balanced)?;
 
@@ -930,8 +957,8 @@ mod tests {
 
     #[test]
     fn turning_nv12_matches_turning_bgr() {
-        // A picture with detail in both planes; even sizes take the NV12 path, so compare it
-        // with the BGR one (odd output height) on the same picture cut to one row less.
+        // A picture with detail in both planes, turned on the NV12 path, against the same
+        // picture converted upright and then turned and mirrored as BGR.
         let (w, h) = (64u32, 36u32);
         let y: Vec<u8> = (0..w * h).map(|i| ((i % w) * 3 + (i / w) * 5) as u8).collect();
         let uv: Vec<u8> = (0..w * h / 2).map(|i| (i * 7 % 251) as u8).collect();
@@ -955,6 +982,39 @@ mod tests {
                 }
             }
             assert_eq!(got, turned.as_flattened(), "{degrees} mirror {mirror}");
+        }
+    }
+
+    #[test]
+    fn pictures_with_bars_at_the_sides_match_an_upright_conversion() {
+        // A 64x36 picture with detail, placed between bars down to the bottom of the frame,
+        // upright and turned, with and without the mirror.
+        let (w, h) = (64u32, 36u32);
+        let y: Vec<u8> = (0..w * h).map(|i| ((i % w) * 3 + (i / w) * 5) as u8).collect();
+        let uv: Vec<u8> = (0..w * h / 2).map(|i| (i * 7 % 251) as u8).collect();
+        let upright = FrameConverter::new(w, h).convert(&frame(w, h, &y, &uv)).unwrap().to_vec();
+        for (degrees, mirror) in [(0u16, false), (0, true), (90, false), (270, true)] {
+            let (pw, ph) = shown_picture((w, h), degrees);
+            let (out_w, out_h) = (pw * 2 + 10, ph);
+            let mut conv = FrameConverter::new(out_w, out_h);
+            conv.set_rotation(degrees);
+            conv.set_mirror(mirror);
+            let out = conv.convert(&frame(w, h, &y, &uv)).unwrap();
+            let (pixels, _) = upright.as_chunks::<3>();
+            let mut want = pixels.to_vec();
+            if degrees != 0 {
+                rotate(pixels, w as usize, w as usize, h as usize, degrees, &mut want);
+            }
+            if mirror {
+                for row in want.chunks_mut(pw as usize) {
+                    row.reverse();
+                }
+            }
+            let x = (out_w - pw) / 2;
+            for (row, want_row) in want.chunks(pw as usize).enumerate() {
+                let at = (row * out_w as usize + x as usize) * 3;
+                assert_eq!(&out[at..at + pw as usize * 3], want_row.as_flattened(), "{degrees} mirror {mirror} row {row}");
+            }
         }
     }
 
@@ -1230,7 +1290,8 @@ mod tests {
             ((1024, 576), (1024, 576), (0, 0), true),
             ((1080, 608), (1080, 720), (0, 56), true),
             ((1080, 607), (1080, 720), (0, 56), true),
-            ((720, 1080), (1080, 1080), (180, 0), false),
+            // Bars at the sides down to the bottom: the last two rows go through a small buffer.
+            ((720, 1080), (1080, 1080), (180, 0), true),
             ((720, 1079), (1080, 1079), (180, 0), true),
         ];
         for ((w, h), (out_w, out_h), (x, y), direct) in cases {
