@@ -15,6 +15,8 @@ pub const DEFAULT_KELVIN: u32 = 6500;
 
 /// The top of Android's brightness setting in manual mode.
 const MAX_BRIGHTNESS: u32 = 255;
+/// While the viewer opens with its bars and its zoom-in, so the light comes on full screen.
+const DIM_BRIGHTNESS: u32 = 1;
 /// Screen timeout while lit (a day): the light must not go out in the middle of a call.
 const STAY_ON_MS: u32 = 86_400_000;
 const DIR: &str = "/sdcard/Download";
@@ -131,14 +133,14 @@ pub fn prepare(phone: &dyn Phone, serial: &str) -> Result<Saved, FlashError> {
     }
 }
 
-/// Full brightness, no automatic brightness or timeout, the screen held upright, and the colour
-/// on it. Returns the viewer it opened, if a known one.
+/// The colour on the screen at full brightness, with no automatic brightness or timeout and the
+/// screen held upright. Returns the viewer it opened, if a known one.
 pub fn light(phone: &dyn Phone, kelvin: u32) -> Result<Option<String>, String> {
     // Upright: the viewer would otherwise turn with a phone standing on its side and show the
     // picture, shaped for the upright screen, as a strip in the middle.
     let out = phone.shell(&format!(
         "settings put system accelerometer_rotation 0 && settings put system user_rotation 0 \
-         && settings put system screen_brightness_mode 0 && settings put system screen_brightness {MAX_BRIGHTNESS} \
+         && settings put system screen_brightness_mode 0 && settings put system screen_brightness {DIM_BRIGHTNESS} \
          && settings put system screen_off_timeout {STAY_ON_MS} && {SCREEN_AND_VIEWERS}"
     ))?;
     open(phone, kelvin, &out)
@@ -146,14 +148,15 @@ pub fn light(phone: &dyn Phone, kelvin: u32) -> Result<Option<String>, String> {
 
 /// Shows the colour of `kelvin` instead of the one on screen.
 pub fn show(phone: &dyn Phone, kelvin: u32) -> Result<Option<String>, String> {
-    let out = phone.shell(SCREEN_AND_VIEWERS)?;
+    let out = phone.shell(&format!("settings put system screen_brightness {DIM_BRIGHTNESS}; {SCREEN_AND_VIEWERS}"))?;
     open(phone, kelvin, &out)
 }
 
 /// Deletes the old picture and prints what `open` needs: the screen size and the viewers.
 const SCREEN_AND_VIEWERS: &str = "rm -f /sdcard/Download/plugcam-flash-*.jpg; wm size; pm list packages";
 
-/// Opens a picture of the colour of `kelvin` that fills the upright screen.
+/// Opens a picture of the colour of `kelvin` that fills the upright screen, then turns the
+/// brightness up.
 fn open(phone: &dyn Phone, kelvin: u32, screen_and_viewers: &str) -> Result<Option<String>, String> {
     let screen = screen_size(screen_and_viewers).ok_or("unknown screen size")?;
     let (width, height) = picture_size(screen);
@@ -173,10 +176,14 @@ fn open(phone: &dyn Phone, kelvin: u32, screen_and_viewers: &str) -> Result<Opti
     if started.contains("Error") {
         return Err(started.trim().to_string());
     }
+    let full = format!("settings put system screen_brightness {MAX_BRIGHTNESS}");
     if viewer.is_some() {
-        // The viewer shows its bars at first; a tap on the picture hides them.
+        // The viewer shows its bars at first; a tap on the picture hides them, which takes a
+        // moment to animate.
         std::thread::sleep(Duration::from_millis(400));
-        phone.shell(&format!("input tap {} {}", screen.0 / 2, screen.1 / 2))?;
+        phone.shell(&format!("input tap {} {} && sleep 0.4 && {full}", screen.0 / 2, screen.1 / 2))?;
+    } else {
+        phone.shell(&full)?;
     }
     Ok(viewer.map(String::from))
 }
@@ -336,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn light_holds_the_screen_upright_at_full_brightness_and_shows_the_colour() {
+    fn light_opens_the_colour_dim_and_turns_it_to_full_once_the_bars_are_gone() {
         let phone = Fake::new(&[("wm size", SCREEN), ("am start", "Status: ok\n")]);
         assert_eq!(light(&phone, 3000).unwrap().as_deref(), Some("com.sec.android.gallery3d"));
         let commands = phone.commands();
@@ -344,7 +351,7 @@ mod tests {
             commands[0],
             format!(
                 "settings put system accelerometer_rotation 0 && settings put system user_rotation 0 \
-                 && settings put system screen_brightness_mode 0 && settings put system screen_brightness 255 \
+                 && settings put system screen_brightness_mode 0 && settings put system screen_brightness 1 \
                  && settings put system screen_off_timeout 86400000 && {SCREEN_AND_VIEWERS}"
             )
         );
@@ -352,7 +359,7 @@ mod tests {
             commands[1],
             "am start -W -a android.intent.action.VIEW -t image/jpeg -d file:///sdcard/Download/plugcam-flash-3000.jpg -p com.sec.android.gallery3d"
         );
-        assert_eq!(commands[2], "input tap 360 760");
+        assert_eq!(commands[2], "input tap 360 760 && sleep 0.4 && settings put system screen_brightness 255");
         assert_eq!(commands.len(), 3);
         let pushed = phone.pushed.borrow();
         assert_eq!(pushed[0].1, "/sdcard/Download/plugcam-flash-3000.jpg");
@@ -364,9 +371,10 @@ mod tests {
         let phone = Fake::new(&[("wm size", "Physical size: 1080x2400\npackage:org.example\n")]);
         assert_eq!(show(&phone, 6500), Ok(None));
         let commands = phone.commands();
-        assert_eq!(commands[0], SCREEN_AND_VIEWERS);
+        assert_eq!(commands[0], format!("settings put system screen_brightness 1; {SCREEN_AND_VIEWERS}"));
         assert!(commands[1].ends_with("plugcam-flash-6500.jpg"));
-        assert_eq!(commands.len(), 2);
+        assert_eq!(commands[2], "settings put system screen_brightness 255");
+        assert_eq!(commands.len(), 3);
         let failing = Fake::new(&[("wm size", "Physical size: 1080x2400"), ("am start", "Error: Activity not started")]);
         assert!(show(&failing, 6500).is_err());
     }
