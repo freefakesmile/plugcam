@@ -10,6 +10,8 @@ pub mod decode;
 #[path = "decode_linux.rs"]
 pub mod decode;
 pub mod diag;
+#[cfg(windows)]
+pub mod ffdecode;
 pub mod frame;
 pub mod pipeline;
 pub mod platform;

@@ -23,3 +23,6 @@ docs/research/
 .claude/launch.json
 .claude/worktrees/
 .claude/skills/
+# decoder/build.sh output
+decoder/build/
+decoder/out/

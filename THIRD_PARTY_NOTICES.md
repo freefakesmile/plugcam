@@ -13,10 +13,18 @@ bundled programs in its `licenses` folder (Linux packages: `licenses` next to th
 | Softcam (the virtual camera on Windows, forked as plugcam_cam.dll) | fork of 1.x | MIT, © 2020 tshino | https://github.com/tshino/softcam |
 | OpenH264 (H.264 decoder on Linux, built from source into plugcam by the `openh264-sys2` crate) | 2.x | BSD-2-Clause, © Cisco Systems | https://github.com/cisco/openh264 |
 | v4l2loopback (the virtual camera on Linux, a kernel module the user installs; not shipped) | n/a | GPL-2.0-or-later | https://github.com/v4l2loopback/v4l2loopback |
+| FFmpeg (libavcodec, libavutil: the H.264 decoder in plugcam_dec.dll on Windows) | 9.1 | LGPL-2.1-or-later, see `FFmpeg-LICENSE.txt` and `FFmpeg-SOURCE.txt` | https://ffmpeg.org |
+| DirectX-Headers (to build plugcam_dec.dll) | 1.620.2 | MIT, © Microsoft | https://github.com/microsoft/DirectX-Headers |
 
 scrcpy-server is used unmodified. The Softcam fork changes the camera name, class ID and shared
 memory names (see [vcam/PLUGCAM.md](vcam/PLUGCAM.md)). The Windows build bundles adb; the Linux
 packages depend on the system's `adb` package instead.
+
+plugcam_dec.dll is FFmpeg configured down to the H.264 decoder and its Direct3D 12 hwaccel,
+linked with a small wrapper ([decoder/plugcam_dec.c](decoder/plugcam_dec.c), LGPL-2.1-or-later)
+by [decoder/build.sh](decoder/build.sh); FFmpeg itself is unmodified. The DLL is loaded at
+runtime, so it can be replaced with one built from a modified FFmpeg (see
+[docs/decoder.md](docs/decoder.md)).
 
 ## JavaScript packages in the window
 
