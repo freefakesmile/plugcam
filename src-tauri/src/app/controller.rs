@@ -864,6 +864,9 @@ impl Controller {
                 }),
             }
         });
+        // The phone microphone has no way to tell whether an app listens, so with it on the
+        // session keeps streaming.
+        let on_demand = st.settings.stream_on_demand && params.is_some() && mic.is_none();
         let config = PipelineConfig {
             adb,
             server_file,
@@ -876,9 +879,7 @@ impl Controller {
             rotation: st.settings.rotation,
             color: st.settings.color,
             crop: st.settings.crop,
-            // The phone microphone has no way to tell whether an app listens, so with it on the
-            // session keeps streaming.
-            on_demand: st.settings.stream_on_demand && params.is_some() && mic.is_none(),
+            on_demand,
             dump: None,
             preview: st.camera_on.then(|| self.preview.clone()),
             on_zoom: Some(Arc::new(move |z| {
@@ -3211,9 +3212,25 @@ mod tests {
         assert!(!should_restart_for_picked_transport(None, Some(&wifi)));
     }
 
+    #[test]
+    fn on_demand_turns_the_camera_on_until_it_was_turned_off() {
+        let mut st = test_state(Settings { stream_on_demand: true, ..Settings::default() });
+        // No phone needed: the camera waits for an app, not for the phone.
+        assert!(should_auto_start(false, None, &st));
+        st.camera_on = true;
+        assert!(!should_auto_start(false, None, &st));
+        // Turned off by hand after it was on: stays off.
+        (st.camera_on, st.was_on) = (false, true);
+        assert!(!should_auto_start(false, None, &st));
+        // Without on demand only a phone that just came starts it, and only if asked to.
+        let st = test_state(Settings::default());
+        assert!(!should_auto_start(false, None, &st));
+    }
+
     fn test_state(settings: Settings) -> State {
         State {
             settings,
+            was_on: false,
             camera_on: false,
             mic_on: false,
             vmic: None,
