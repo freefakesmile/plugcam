@@ -22,6 +22,13 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use super::Controller;
 use crate::portable;
 
+/// This fork publishes its releases without an update manifest or signatures. Checking would
+/// find upstream's (Qwinty/plugcam) releases, which decode with Windows' decoder, and offer them
+/// as updates; so there are no checks, and Settings links to the fork's releases instead.
+pub const ENABLED: bool = false;
+/// Where this fork's new versions are.
+pub const RELEASES_URL: &str = "https://github.com/freefakesmile/plugcam/releases";
+
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(10);
 const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const MANIFEST_BASE_URL: &str = "https://github.com/Qwinty/plugcam/releases/latest/download";
@@ -84,6 +91,9 @@ pub struct UpdateView {
     /// The user installs the new version by hand from the releases page (Linux); the window
     /// opens it instead of asking the app to install.
     pub manual: bool,
+    /// False in this fork (see `ENABLED`): no checks, a link to `releases_url` instead.
+    pub enabled: bool,
+    pub releases_url: String,
 }
 
 #[derive(Default)]
@@ -115,6 +125,8 @@ impl Updates {
         f(&mut view);
         view.portable = portable::is_portable();
         view.manual = MANUAL;
+        view.enabled = ENABLED;
+        view.releases_url = RELEASES_URL.into();
         let _ = app.emit("update", view.clone());
     }
 }
@@ -194,6 +206,9 @@ async fn check(app: &AppHandle, manual: bool) {
 
 /// Checks at start and then daily while the setting is on.
 pub fn start(app: AppHandle) {
+    if !ENABLED {
+        return;
+    }
     std::thread::Builder::new()
         .name("updates".into())
         .spawn(move || {
@@ -213,18 +228,25 @@ pub fn update_state(updates: State<Updates>) -> UpdateView {
     let mut view = updates.view.lock().unwrap().clone();
     view.portable = portable::is_portable();
     view.manual = MANUAL;
+    view.enabled = ENABLED;
+    view.releases_url = RELEASES_URL.into();
     view
 }
 
 #[tauri::command]
 pub async fn check_for_updates(app: AppHandle) {
-    check(&app, true).await
+    if ENABLED {
+        check(&app, true).await
+    }
 }
 
 /// Downloads the update, checks its signature and installs it. Returns only on failure: on
 /// success this process exits and the new version starts.
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> Result<(), String> {
+    if !ENABLED {
+        return Err("updates are off in this build".into());
+    }
     if MANUAL {
         // The window opens GitHub Releases itself; this is only a guard.
         return Err("manual download required on Linux".into());

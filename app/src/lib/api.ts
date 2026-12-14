@@ -294,6 +294,9 @@ export interface UpdateView {
   portable: boolean;
   /** Notify-only (Linux): "Download" opens the releases page instead of installing. */
   manual: boolean;
+  /** False in builds that do not update themselves: Settings links to `releasesUrl` instead. */
+  enabled: boolean;
+  releasesUrl: string;
 }
 
 export const updateState = () => invoke<UpdateView>("update_state");

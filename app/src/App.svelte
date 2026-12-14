@@ -15,7 +15,7 @@
 
   let snap = $state<Snapshot | null>(null);
   let screen = $state<"main" | "settings" | "phones" | "wizard">("main");
-  let update = $state<UpdateView>({ phase: "idle", version: null, notes: null, progress: null, error: null, portable: false, manual: false });
+  let update = $state<UpdateView>({ phase: "idle", version: null, notes: null, progress: null, error: null, portable: false, manual: false, enabled: false, releasesUrl: "" });
   let highSpeedFocus = $state(false);
   let dialog = $state<{ mode: "update" } | { mode: "whatsNew"; releases: Release[] } | null>(null);
 
