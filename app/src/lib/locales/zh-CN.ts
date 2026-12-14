@@ -278,6 +278,8 @@ const zhCN: Messages = {
   "mic.status.unsupported": "这部手机无法共享麦克风。需要 Android 11 或更高版本。",
   "mic.status.failed": "麦克风已停止：{message}",
   "set.mic": "麦克风",
+  "set.micFeature": "使用手机麦克风",
+  "set.micFeature.hint": "添加麦克风按钮和托盘菜单项，并把手机的声音送到虚拟音频线（VB-CABLE 等）。关闭时，Plugcam 完全不碰音频。",
   "set.mic.cable": "线缆",
   "set.mic.cable.linux": "设备",
   "set.mic.cable.hint": "在 Zoom、Discord 和 OBS 中选择“{name}”",

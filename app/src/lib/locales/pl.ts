@@ -278,6 +278,8 @@ const pl: Messages = {
   "mic.status.unsupported": "Ten telefon nie może udostępnić mikrofonu. Potrzebny jest Android 11 lub nowszy.",
   "mic.status.failed": "Mikrofon się zatrzymał: {message}",
   "set.mic": "Mikrofon",
+  "set.micFeature": "Używaj mikrofonu telefonu",
+  "set.micFeature.hint": "Dodaje przycisk mikrofonu i pozycję w zasobniku oraz wysyła dźwięk z telefonu do wirtualnego kabla (VB-CABLE lub podobnego). Wyłączone: Plugcam w ogóle nie dotyka dźwięku.",
   "set.mic.cable": "Kabel",
   "set.mic.cable.linux": "Urządzenie",
   "set.mic.cable.hint": "W Zoomie, Discordzie i OBS wybierz „{name}”",

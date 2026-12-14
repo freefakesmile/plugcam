@@ -211,9 +211,17 @@
     </div>
   </section>
 
-  {#if snap.mic.supported}
+  {#if snap.mic.available}
     <section class="section">
       <h2>{t("set.mic")}</h2>
+      <div class="card">
+        <Toggle
+          label={t("set.micFeature")}
+          hint={t("set.micFeature.hint")}
+          checked={s.micFeature}
+          onchange={(v) => api.updateSettings({ micFeature: v })} />
+      </div>
+    {#if snap.mic.supported}
       <div class="card">
         <div class="row stack" data-testid="mic-device">
           {#if needsCable}
@@ -322,6 +330,7 @@
         </button>
       </div>
       <p class="note">{t("set.mic.note")}</p>
+    {/if}
     </section>
   {/if}
 

@@ -278,6 +278,8 @@ const ko: Messages = {
   "mic.status.unsupported": "이 휴대폰은 마이크를 공유할 수 없습니다. Android 11 이상이 필요합니다.",
   "mic.status.failed": "마이크가 중지되었습니다: {message}",
   "set.mic": "마이크",
+  "set.micFeature": "휴대폰 마이크 사용",
+  "set.micFeature.hint": "마이크 버튼과 트레이 항목을 추가하고 휴대폰 소리를 가상 케이블(VB-CABLE 등)로 보냅니다. 끄면 Plugcam은 오디오를 전혀 건드리지 않습니다.",
   "set.mic.cable": "케이블",
   "set.mic.cable.linux": "장치",
   "set.mic.cable.hint": "Zoom, Discord, OBS에서 ‘{name}’을(를) 선택하세요",

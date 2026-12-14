@@ -278,6 +278,8 @@ const tr: Messages = {
   "mic.status.unsupported": "Bu telefon mikrofonunu paylaşamıyor. Android 11 veya daha yenisi gerekir.",
   "mic.status.failed": "Mikrofon durdu: {message}",
   "set.mic": "Mikrofon",
+  "set.micFeature": "Telefon mikrofonunu kullan",
+  "set.micFeature.hint": "Mikrofon düğmesi ve tepsi öğesi ekler, telefonun sesini sanal bir kabloya (VB-CABLE vb.) gönderir. Kapalıyken Plugcam sese hiç dokunmaz.",
   "set.mic.cable": "Kablo",
   "set.mic.cable.linux": "Cihaz",
   "set.mic.cable.hint": "Zoom, Discord ve OBS’de “{name}” seçin",

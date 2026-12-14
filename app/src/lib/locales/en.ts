@@ -278,6 +278,8 @@ const en = {
   "mic.status.unsupported": "This phone cannot share its microphone. Android 11 or newer is needed.",
   "mic.status.failed": "The microphone stopped: {message}",
   "set.mic": "Microphone",
+  "set.micFeature": "Use the phone microphone",
+  "set.micFeature.hint": "Adds a microphone button and tray item, and sends the phone's sound to a virtual cable (VB-CABLE or similar). Off: Plugcam does not touch audio at all.",
   "set.mic.cable": "Cable",
   "set.mic.cable.linux": "Device",
   "set.mic.cable.hint": "In Zoom, Discord and OBS pick “{name}”",

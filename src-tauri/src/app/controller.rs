@@ -69,6 +69,9 @@ pub enum MicInstall {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MicView {
+    /// The platform can send the phone microphone somewhere.
+    pub available: bool,
+    /// Available and turned on in Settings: the rest of the microphone UI shows.
     pub supported: bool,
     pub status: AudioStatus,
     pub device: Option<MicDevice>,
@@ -398,6 +401,7 @@ impl Controller {
 
         let preview = Arc::new(PreviewSlot::default());
         preview.set_hidden(settings.hide_preview);
+        let mic_devices = if settings.mic_feature { vmic::devices() } else { Vec::new() };
         let this = Arc::new(Self {
             app,
             lifecycle: Mutex::new(()),
@@ -406,7 +410,7 @@ impl Controller {
                 camera_on: false,
                 mic_on: false,
                 vmic: None,
-                mic_devices: vmic::devices(),
+                mic_devices,
                 mic_status: AudioStatus::Off,
                 mic_install: MicInstall::Idle,
                 last_vmic_error: None,
@@ -686,6 +690,9 @@ impl Controller {
             if !vmic::supported() {
                 return Err("microphone not supported on this platform".into());
             }
+            if !st.settings.mic_feature {
+                return Err("the phone microphone is turned off in Settings".into());
+            }
             if let Some(problem) = &st.problem {
                 return Err(problem.clone());
             }
@@ -768,6 +775,9 @@ impl Controller {
 
     pub fn refresh_mic_devices(&self) {
         let mut st = self.state.lock().unwrap();
+        if !st.settings.mic_feature {
+            return;
+        }
         st.mic_devices = vmic::devices();
         self.publish(&mut st);
     }
@@ -1024,12 +1034,22 @@ impl Controller {
             || mode(old) != new_mode
             || old.bitrate() != new.bitrate()
             || (old.vcam_width, old.vcam_height) != (new.vcam_width, new.vcam_height);
-        let reopen_mic = st.mic_on && old.mic_device != new.mic_device;
+        let mic_gone = st.mic_on && !new.mic_feature;
+        let reopen_mic = st.mic_on && !mic_gone && old.mic_device != new.mic_device;
         let restart = (st.camera_on && camera_changed)
+            || mic_gone
             || (st.mic_on && (reopen_mic || old.mic_source != new.mic_source));
+        let mic_came = !old.mic_feature && new.mic_feature;
         let old = std::mem::replace(&mut st.settings, new.clone());
-        if reopen_mic {
+        if mic_gone {
+            self.stop_mic(&mut st, AudioStatus::Off);
+        } else if reopen_mic {
             self.open_mic(&mut st, new.mic_device.as_deref());
+        }
+        if mic_came {
+            st.mic_devices = vmic::devices();
+        } else if !new.mic_feature {
+            st.mic_devices.clear();
         }
         self.save(&st.settings);
 
@@ -1940,7 +1960,8 @@ impl State {
 
     fn mic_view(&self) -> MicView {
         MicView {
-            supported: vmic::supported(),
+            available: vmic::supported(),
+            supported: vmic::supported() && self.settings.mic_feature,
             status: self.mic_status.clone(),
             device: self.vmic.as_ref().map(VirtualMic::device).or_else(|| self.selected_mic()).cloned(),
             devices: self.mic_devices.clone(),
@@ -2852,6 +2873,7 @@ mod tests {
         assert_wire(&cable, cable_json.clone());
         assert_wire(
             MicView {
+                available: true,
                 supported: true,
                 status: AudioStatus::Live,
                 device: Some(cable.clone()),
@@ -2860,6 +2882,7 @@ mod tests {
                 install: MicInstall::Idle,
             },
             json!({
+                "available": true,
                 "supported": true,
                 "status": {"kind": "live"},
                 "device": cable_json,
@@ -2877,7 +2900,8 @@ mod tests {
         assert_eq!(
             to_value(&snapshot).unwrap()["mic"],
             json!({
-                "supported": vmic::supported(),
+                "available": vmic::supported(),
+                "supported": false,
                 "status": {"kind": "off"},
                 "device": null,
                 "devices": [],

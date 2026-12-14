@@ -278,6 +278,8 @@ const ptBR: Messages = {
   "mic.status.unsupported": "Este celular não consegue compartilhar o microfone. É preciso Android 11 ou mais recente.",
   "mic.status.failed": "O microfone parou: {message}",
   "set.mic": "Microfone",
+  "set.micFeature": "Usar o microfone do celular",
+  "set.micFeature.hint": "Adiciona um botão de microfone e um item na bandeja, e envia o som do celular para um cabo virtual (VB-CABLE ou similar). Desligado: o Plugcam não mexe no áudio.",
   "set.mic.cable": "Cabo",
   "set.mic.cable.linux": "Dispositivo",
   "set.mic.cable.hint": "No Zoom, Discord e OBS, escolha “{name}”",

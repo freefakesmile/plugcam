@@ -278,6 +278,8 @@ const de: Messages = {
   "mic.status.unsupported": "Dieses Handy kann sein Mikrofon nicht teilen. Es braucht Android 11 oder neuer.",
   "mic.status.failed": "Das Mikrofon wurde gestoppt: {message}",
   "set.mic": "Mikrofon",
+  "set.micFeature": "Mikrofon des Handys verwenden",
+  "set.micFeature.hint": "Fügt eine Mikrofontaste und einen Eintrag im Infobereich hinzu und leitet den Ton des Handys an ein virtuelles Kabel (VB-CABLE o. Ä.). Aus: Plugcam rührt den Ton gar nicht an.",
   "set.mic.cable": "Kabel",
   "set.mic.cable.linux": "Gerät",
   "set.mic.cable.hint": "Wähle in Zoom, Discord und OBS „{name}“",

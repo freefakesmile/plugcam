@@ -18,6 +18,10 @@ static WANTED: Mutex<Option<TrayLabels>> = Mutex::new(None);
 struct TrayLabels {
     camera: &'static str,
     mic: &'static str,
+    open: &'static str,
+    quit: &'static str,
+    /// The microphone item is in the menu (the phone microphone is turned on in Settings).
+    show_mic: bool,
     tooltip: String,
 }
 
@@ -35,6 +39,9 @@ impl TrayLabels {
         Self {
             camera: if snap.camera_on { t.off } else { t.on },
             mic: if snap.mic_on { t.mic_off } else { t.mic_on },
+            open: t.open,
+            quit: t.quit,
+            show_mic: snap.mic.supported,
             tooltip,
         }
     }
@@ -45,20 +52,24 @@ struct ToggleItems {
     mic: Option<MenuItem<Wry>>,
 }
 
-pub fn create(app: &AppHandle, snap: &Snapshot) -> tauri::Result<()> {
-    let t = i18n::tray(&snap.language);
-    let labels = TrayLabels::new(snap, &t);
+fn build_menu(app: &AppHandle, labels: &TrayLabels) -> tauri::Result<(Menu<Wry>, ToggleItems)> {
     let camera = MenuItem::with_id(app, "toggle", labels.camera, true, None::<&str>)?;
-    let mic = snap.mic.supported.then(|| MenuItem::with_id(app, "toggle_mic", labels.mic, true, None::<&str>)).transpose()?;
-    let open = MenuItem::with_id(app, "open", t.open, true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", t.quit, true, None::<&str>)?;
+    let mic = labels.show_mic.then(|| MenuItem::with_id(app, "toggle_mic", labels.mic, true, None::<&str>)).transpose()?;
+    let open = MenuItem::with_id(app, "open", labels.open, true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", labels.quit, true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let menu = if let Some(item) = &mic {
         Menu::with_items(app, &[&camera, item, &open, &separator, &quit])?
     } else {
         Menu::with_items(app, &[&camera, &open, &separator, &quit])?
     };
-    app.manage(ToggleItems { camera, mic });
+    Ok((menu, ToggleItems { camera, mic }))
+}
+
+pub fn create(app: &AppHandle, snap: &Snapshot) -> tauri::Result<()> {
+    let labels = TrayLabels::new(snap, &i18n::tray(&snap.language));
+    let (menu, items) = build_menu(app, &labels)?;
+    app.manage(Mutex::new(items));
 
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(app.default_window_icon().cloned().expect("app icon"))
@@ -99,10 +110,19 @@ pub fn update(app: &AppHandle, snap: &Snapshot) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let Some(labels) = WANTED.lock().unwrap().clone() else { return };
-        if let Some(items) = handle.try_state::<ToggleItems>() {
-            let _ = items.camera.set_text(labels.camera);
-            if let Some(item) = &items.mic {
-                let _ = item.set_text(labels.mic);
+        if let Some(items) = handle.try_state::<Mutex<ToggleItems>>() {
+            let mut items = items.lock().unwrap();
+            if items.mic.is_some() != labels.show_mic {
+                // The microphone was turned on or off in Settings: a menu with or without it.
+                if let (Ok((menu, new)), Some(tray)) = (build_menu(&handle, &labels), handle.tray_by_id(TRAY_ID)) {
+                    let _ = tray.set_menu(Some(menu));
+                    *items = new;
+                }
+            } else {
+                let _ = items.camera.set_text(labels.camera);
+                if let Some(item) = &items.mic {
+                    let _ = item.set_text(labels.mic);
+                }
             }
         }
         if let Some(tray) = handle.tray_by_id(TRAY_ID) {

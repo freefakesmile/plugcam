@@ -108,6 +108,10 @@ pub struct Settings {
     /// With the camera on, the phone streams only while some app has "Plugcam Camera" open,
     /// like a webcam whose light comes on only in a call. Off: it streams all the time.
     pub stream_on_demand: bool,
+    /// The phone microphone at all. Off: no microphone button, tray item or setup, and Plugcam
+    /// never looks at the audio devices (it makes none of its own; the cable it plays into is
+    /// another program's driver).
+    pub mic_feature: bool,
     /// UI language code (see `app::i18n`); `None` = same as Windows.
     pub language: Option<String>,
     /// Lenses that sent no picture, by phone model; hidden from the lens picker.
@@ -202,6 +206,7 @@ impl Default for Settings {
             mic_source: MicSource::Auto,
             hide_preview: false,
             stream_on_demand: false,
+            mic_feature: false,
             language: None,
             broken_cameras: BTreeMap::new(),
             check_updates: true,

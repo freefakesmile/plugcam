@@ -278,6 +278,8 @@ const fr: Messages = {
   "mic.status.unsupported": "Ce téléphone ne peut pas partager son micro. Il faut Android 11 ou plus récent.",
   "mic.status.failed": "Le micro s’est arrêté : {message}",
   "set.mic": "Micro",
+  "set.micFeature": "Utiliser le micro du téléphone",
+  "set.micFeature.hint": "Ajoute un bouton micro et une entrée dans la zone de notification, et envoie le son du téléphone vers un câble virtuel (VB-CABLE ou autre). Désactivé : Plugcam ne touche pas du tout au son.",
   "set.mic.cable": "Câble",
   "set.mic.cable.linux": "Périphérique",
   "set.mic.cable.hint": "Dans Zoom, Discord et OBS, choisissez « {name} »",

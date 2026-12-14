@@ -33,6 +33,8 @@ export interface Settings {
   hidePreview: boolean;
   /** With the camera on, the phone streams only while an app has "Plugcam Camera" open. */
   streamOnDemand: boolean;
+  /** The phone microphone at all; off hides every part of it. */
+  micFeature: boolean;
   /** `null` = same as Windows. */
   language: string | null;
   checkUpdates: boolean;
@@ -124,6 +126,9 @@ export interface MicDevice {
 }
 
 export interface MicView {
+  /** The platform can send the phone microphone somewhere. */
+  available: boolean;
+  /** Available and turned on in Settings. */
   supported: boolean;
   status: AudioStatus;
   device: MicDevice | null;

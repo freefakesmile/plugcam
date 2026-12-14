@@ -278,6 +278,8 @@ const ja: Messages = {
   "mic.status.unsupported": "このスマートフォンはマイクを共有できません。Android 11 以降が必要です。",
   "mic.status.failed": "マイクが停止しました: {message}",
   "set.mic": "マイク",
+  "set.micFeature": "スマホのマイクを使う",
+  "set.micFeature.hint": "マイクボタンとトレイの項目を追加し、スマホの音声を仮想ケーブル (VB-CABLE など) に送ります。オフのとき、Plugcam はオーディオに一切触れません。",
   "set.mic.cable": "ケーブル",
   "set.mic.cable.linux": "デバイス",
   "set.mic.cable.hint": "Zoom、Discord、OBS で「{name}」を選んでください",

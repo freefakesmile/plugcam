@@ -278,6 +278,8 @@ const ru: Messages = {
   "mic.status.unsupported": "Этот телефон не может поделиться микрофоном. Нужен Android 11 или новее.",
   "mic.status.failed": "Микрофон остановился: {message}",
   "set.mic": "Микрофон",
+  "set.micFeature": "Использовать микрофон телефона",
+  "set.micFeature.hint": "Добавляет кнопку микрофона и пункт в трее и передаёт звук телефона в виртуальный кабель (VB-CABLE и т. п.). Если выключено, Plugcam вообще не трогает звук.",
   "set.mic.cable": "Кабель",
   "set.mic.cable.linux": "Устройство",
   "set.mic.cable.hint": "В Zoom, Discord и OBS выберите «{name}»",
