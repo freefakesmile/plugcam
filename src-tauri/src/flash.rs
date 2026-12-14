@@ -1,6 +1,6 @@
 //! Screen flash: the phone's own screen as a soft light for its front camera in the dark. The
 //! screen shows a picture of the chosen colour at full brightness; turning the flash off puts
-//! the phone's brightness, its automatic brightness and its screen timeout back as they were.
+//! the phone's brightness, automatic brightness, screen timeout and rotation back as they were.
 //! Plugcam has no app on the phone, so the picture opens in the phone's own image viewer.
 
 use std::time::Duration;
@@ -57,6 +57,8 @@ pub struct Saved {
     pub brightness_mode: String,
     pub brightness: String,
     pub screen_off_timeout: String,
+    pub auto_rotate: String,
+    pub rotation: String,
 }
 
 /// Why the light did not come on.
@@ -102,46 +104,58 @@ impl Phone for AdbPhone<'_> {
 
 /// Wakes the screen and reads what `light` will change. Nothing is changed yet.
 pub fn prepare(phone: &dyn Phone, serial: &str) -> Result<Saved, FlashError> {
-    phone.shell("input keyevent KEYCODE_WAKEUP")?;
-    let window = phone.shell("dumpsys window | grep -E 'isKeyguardShowing|mShowingLockscreen|mDreamingLockscreen'; true")?;
-    if window.contains("isKeyguardShowing=true")
-        || window.contains("mShowingLockscreen=true")
-        || window.contains("mDreamingLockscreen=true")
-    {
+    let out = phone.shell(
+        "input keyevent KEYCODE_WAKEUP; \
+         dumpsys window | grep -E 'isKeyguardShowing|mShowingLockscreen|mDreamingLockscreen'; echo ==; \
+         settings get system screen_brightness_mode; settings get system screen_brightness; \
+         settings get system screen_off_timeout; settings get system accelerometer_rotation; \
+         settings get system user_rotation",
+    )?;
+    let (window, values) = out.split_once("==").ok_or_else(|| format!("unexpected reply: {out:?}"))?;
+    if ["isKeyguardShowing=true", "mShowingLockscreen=true", "mDreamingLockscreen=true"].iter().any(|s| window.contains(s)) {
         return Err(FlashError::Locked);
     }
-    let values = phone.shell(
-        "settings get system screen_brightness_mode; settings get system screen_brightness; \
-         settings get system screen_off_timeout",
-    )?;
     // Written back into a shell command later, so only numbers (or `null`, an unset value).
     let values: Vec<&str> = values.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    let valid = |v: &str| v == "null" || (!v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'-'));
+    let valid = |v: &&str| *v == "null" || (!v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'-'));
     match values[..] {
-        [mode, brightness, timeout] if [mode, brightness, timeout].into_iter().all(valid) => Ok(Saved {
+        [mode, brightness, timeout, auto_rotate, rotation] if values.iter().all(valid) => Ok(Saved {
             serial: serial.to_string(),
             brightness_mode: mode.to_string(),
             brightness: brightness.to_string(),
             screen_off_timeout: timeout.to_string(),
+            auto_rotate: auto_rotate.to_string(),
+            rotation: rotation.to_string(),
         }),
         _ => Err(FlashError::Failed(format!("unexpected settings: {values:?}"))),
     }
 }
 
-/// Full brightness, no automatic brightness or timeout, and the colour on screen. Returns the
-/// viewer it opened, if a known one.
+/// Full brightness, no automatic brightness or timeout, the screen held upright, and the colour
+/// on it. Returns the viewer it opened, if a known one.
 pub fn light(phone: &dyn Phone, kelvin: u32) -> Result<Option<String>, String> {
-    phone.shell(&format!(
-        "settings put system screen_brightness_mode 0 && settings put system screen_brightness {MAX_BRIGHTNESS} \
-         && settings put system screen_off_timeout {STAY_ON_MS}"
+    // Upright: the viewer would otherwise turn with a phone standing on its side and show the
+    // picture, shaped for the upright screen, as a strip in the middle.
+    let out = phone.shell(&format!(
+        "settings put system accelerometer_rotation 0 && settings put system user_rotation 0 \
+         && settings put system screen_brightness_mode 0 && settings put system screen_brightness {MAX_BRIGHTNESS} \
+         && settings put system screen_off_timeout {STAY_ON_MS} && {SCREEN_AND_VIEWERS}"
     ))?;
-    show(phone, kelvin)
+    open(phone, kelvin, &out)
 }
 
-/// Opens a picture of the colour of `kelvin` that fills the screen.
+/// Shows the colour of `kelvin` instead of the one on screen.
 pub fn show(phone: &dyn Phone, kelvin: u32) -> Result<Option<String>, String> {
-    let screen = screen_size(&phone.shell("wm size; dumpsys input | grep -m1 SurfaceOrientation")?)
-        .ok_or("unknown screen size")?;
+    let out = phone.shell(SCREEN_AND_VIEWERS)?;
+    open(phone, kelvin, &out)
+}
+
+/// Deletes the old picture and prints what `open` needs: the screen size and the viewers.
+const SCREEN_AND_VIEWERS: &str = "rm -f /sdcard/Download/plugcam-flash-*.jpg; wm size; pm list packages";
+
+/// Opens a picture of the colour of `kelvin` that fills the upright screen.
+fn open(phone: &dyn Phone, kelvin: u32, screen_and_viewers: &str) -> Result<Option<String>, String> {
+    let screen = screen_size(screen_and_viewers).ok_or("unknown screen size")?;
     let (width, height) = picture_size(screen);
     let rgb = kelvin_rgb(kelvin);
     let pixels: Vec<u8> = (0..width * height).flat_map(|_| rgb).collect();
@@ -151,10 +165,9 @@ pub fn show(phone: &dyn Phone, kelvin: u32) -> Result<Option<String>, String> {
         .map_err(|e| e.to_string())?;
 
     let path = format!("{DIR}/plugcam-flash-{kelvin}.jpg");
-    phone.shell(&format!("rm -f {DIR}/plugcam-flash-*.jpg"))?;
     phone.push(&jpeg, &path)?;
-    let packages = phone.shell("pm list packages")?;
-    let viewer = VIEWERS.into_iter().find(|v| packages.lines().any(|l| l.trim() == format!("package:{v}")));
+    let installed = |v: &str| screen_and_viewers.lines().any(|l| l.trim() == format!("package:{v}"));
+    let viewer = VIEWERS.into_iter().find(|v| installed(v));
     let only = viewer.map(|v| format!(" -p {v}")).unwrap_or_default();
     let started = phone.shell(&format!("am start -W -a android.intent.action.VIEW -t image/jpeg -d file://{path}{only}"))?;
     if started.contains("Error") {
@@ -162,7 +175,7 @@ pub fn show(phone: &dyn Phone, kelvin: u32) -> Result<Option<String>, String> {
     }
     if viewer.is_some() {
         // The viewer shows its bars at first; a tap on the picture hides them.
-        std::thread::sleep(Duration::from_millis(800));
+        std::thread::sleep(Duration::from_millis(400));
         phone.shell(&format!("input tap {} {}", screen.0 / 2, screen.1 / 2))?;
     }
     Ok(viewer.map(String::from))
@@ -170,21 +183,20 @@ pub fn show(phone: &dyn Phone, kelvin: u32) -> Result<Option<String>, String> {
 
 /// Closes the viewer the flash opened, if it is still in front, and deletes the picture.
 pub fn close(phone: &dyn Phone, viewer: Option<&str>) -> Result<(), String> {
-    if let Some(viewer) = viewer {
-        let top = phone.shell("dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity'; true")?;
-        if top.contains(&format!(" {viewer}/")) {
-            phone.shell("input keyevent KEYCODE_BACK")?;
-        }
-    }
-    phone.shell(&format!("rm -f {DIR}/plugcam-flash-*.jpg")).map(drop)
+    let back = viewer.map_or(String::new(), |v| {
+        format!("dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q ' {v}/' && input keyevent KEYCODE_BACK; ")
+    });
+    phone.shell(&format!("{back}rm -f {DIR}/plugcam-flash-*.jpg")).map(drop)
 }
 
-/// Puts back what `prepare` read: brightness, then timeout, then automatic brightness, which
-/// takes over the brightness again when it was on.
+/// Puts back what `prepare` read, automatic brightness last: when it was on, it takes over the
+/// brightness again.
 pub fn restore(phone: &dyn Phone, saved: &Saved) -> Result<(), String> {
     let command = [
         ("screen_brightness", &saved.brightness),
         ("screen_off_timeout", &saved.screen_off_timeout),
+        ("user_rotation", &saved.rotation),
+        ("accelerometer_rotation", &saved.auto_rotate),
         ("screen_brightness_mode", &saved.brightness_mode),
     ]
     .map(|(key, value)| match value.as_str() {
@@ -195,20 +207,14 @@ pub fn restore(phone: &dyn Phone, saved: &Saved) -> Result<(), String> {
     phone.shell(&command).map(drop)
 }
 
-/// The screen as it is turned now, from `wm size` (the override, when set, is what apps get)
-/// and the input orientation (1 and 3 are landscape).
+/// The upright screen from `wm size`: the override, when set, is what apps get.
 fn screen_size(output: &str) -> Option<(u32, u32)> {
     let size = |prefix: &str| {
         let line = output.lines().find_map(|l| l.trim().strip_prefix(prefix))?;
         let (w, h) = line.trim().split_once('x')?;
         Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?))
     };
-    let (w, h) = size("Override size:").or_else(|| size("Physical size:")).filter(|&(w, h)| w > 0 && h > 0)?;
-    let landscape = output
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("SurfaceOrientation:"))
-        .is_some_and(|o| matches!(o.trim(), "1" | "3"));
-    Some(if landscape == (w < h) { (h, w) } else { (w, h) })
+    size("Override size:").or_else(|| size("Physical size:")).filter(|&(w, h)| w > 0 && h > 0)
 }
 
 /// The screen's exact shape at about 400 pixels on the short side: the viewer fits the picture
@@ -246,12 +252,9 @@ mod tests {
     }
 
     #[test]
-    fn the_picture_has_the_screens_shape_in_either_orientation() {
-        let portrait = "Physical size: 1440x3040\nOverride size: 720x1520\n      SurfaceOrientation: 0\n";
-        assert_eq!(screen_size(portrait), Some((720, 1520)));
-        assert_eq!(screen_size(&portrait.replace(": 0", ": 1")), Some((1520, 720)));
-        assert_eq!(screen_size("Physical size: 1080x2400\nSurfaceOrientation: 3"), Some((2400, 1080)));
-        assert_eq!(screen_size("Physical size: 2400x1080\nSurfaceOrientation: 0"), Some((1080, 2400)));
+    fn the_picture_has_the_upright_screens_shape() {
+        assert_eq!(screen_size("Physical size: 1440x3040\nOverride size: 720x1520\npackage:x"), Some((720, 1520)));
+        assert_eq!(screen_size("Physical size: 1080x2400"), Some((1080, 2400)));
         assert_eq!(screen_size("garbage"), None);
 
         assert_eq!(picture_size((720, 1520)), (396, 836));
@@ -284,7 +287,7 @@ mod tests {
     impl Phone for Fake {
         fn shell(&self, command: &str) -> Result<String, String> {
             self.log.borrow_mut().push(command.to_string());
-            let reply = self.replies.iter().find(|(start, _)| command.starts_with(start)).map_or("", |(_, r)| r);
+            let reply = self.replies.iter().find(|(part, _)| command.contains(part)).map_or("", |(_, r)| r);
             Ok(reply.to_string())
         }
         fn push(&self, data: &[u8], remote: &str) -> Result<(), String> {
@@ -293,51 +296,64 @@ mod tests {
         }
     }
 
-    const UNLOCKED: (&str, &str) = ("dumpsys window", "    mShowingDream=false mDreamingLockscreen=false\n    isKeyguardShowing=false\n");
-    const ADAPTIVE: (&str, &str) = ("settings get", "1\n97\n120000\n");
+    const WOKEN: &str = "KEYCODE_WAKEUP";
+    const UNLOCKED_ADAPTIVE: &str =
+        "    mShowingDream=false mDreamingLockscreen=false\n    isKeyguardShowing=false\n==\n1\n97\n120000\n1\n0\n";
+    const SCREEN: &str = "Physical size: 1440x3040\nOverride size: 720x1520\npackage:com.android.chrome\npackage:com.sec.android.gallery3d\n";
+
+    fn saved() -> Saved {
+        Saved {
+            serial: "RF8".into(),
+            brightness_mode: "1".into(),
+            brightness: "97".into(),
+            screen_off_timeout: "120000".into(),
+            auto_rotate: "1".into(),
+            rotation: "0".into(),
+        }
+    }
 
     #[test]
-    fn prepare_reads_the_settings_and_changes_nothing() {
-        let phone = Fake::new(&[UNLOCKED, ADAPTIVE]);
-        let saved = prepare(&phone, "RF8").unwrap();
-        assert_eq!(
-            saved,
-            Saved { serial: "RF8".into(), brightness_mode: "1".into(), brightness: "97".into(), screen_off_timeout: "120000".into() }
-        );
-        assert!(phone.commands().iter().all(|c| !c.contains("settings put")));
+    fn prepare_wakes_the_phone_reads_the_settings_and_changes_nothing() {
+        let phone = Fake::new(&[(WOKEN, UNLOCKED_ADAPTIVE)]);
+        assert_eq!(prepare(&phone, "RF8").unwrap(), saved());
+        assert_eq!(phone.commands().len(), 1);
+        assert!(phone.commands()[0].starts_with("input keyevent KEYCODE_WAKEUP;"));
+        assert!(!phone.commands()[0].contains("settings put"));
     }
 
     #[test]
     fn a_locked_phone_or_strange_settings_are_refused() {
-        let locked = Fake::new(&[("dumpsys window", "isKeyguardShowing=true"), ADAPTIVE]);
-        assert_eq!(prepare(&locked, "RF8"), Err(FlashError::Locked));
-        let dreaming = Fake::new(&[("dumpsys window", "mShowingDream=false mDreamingLockscreen=true"), ADAPTIVE]);
-        assert_eq!(prepare(&dreaming, "RF8"), Err(FlashError::Locked));
-        for odd in ["1\n97\n", "1\n97; reboot\n120000", "1\n97\n120000\n5"] {
-            let phone = Fake::new(&[UNLOCKED, ("settings get", odd)]);
+        for window in ["isKeyguardShowing=true", "mShowingDream=false mDreamingLockscreen=true", "mShowingLockscreen=true"] {
+            let reply: &'static str = Box::leak(format!("{window}\n==\n1\n97\n120000\n1\n0\n").into_boxed_str());
+            assert_eq!(prepare(&Fake::new(&[(WOKEN, reply)]), "RF8"), Err(FlashError::Locked), "{window}");
+        }
+        for odd in ["==\n1\n97\n120000\n1\n", "==\n1\n97; reboot\n120000\n1\n0", "==\n1\n97\n120000\n1\n0\n5", "no marker"] {
+            let phone = Fake::new(&[(WOKEN, odd)]);
             assert!(matches!(prepare(&phone, "RF8"), Err(FlashError::Failed(_))), "{odd:?}");
         }
-        let unset = Fake::new(&[UNLOCKED, ("settings get", "null\n128\n-1\n")]);
+        let unset = Fake::new(&[(WOKEN, "==\nnull\n128\n-1\n1\n0\n")]);
         assert_eq!(prepare(&unset, "RF8").unwrap().brightness_mode, "null");
     }
 
     #[test]
-    fn light_turns_automatic_brightness_off_goes_to_full_and_shows_the_colour() {
-        let phone = Fake::new(&[
-            ("wm size", "Physical size: 1440x3040\nOverride size: 720x1520\nSurfaceOrientation: 0"),
-            ("pm list packages", "package:com.android.chrome\npackage:com.sec.android.gallery3d\n"),
-            ("am start", "Status: ok\n"),
-        ]);
+    fn light_holds_the_screen_upright_at_full_brightness_and_shows_the_colour() {
+        let phone = Fake::new(&[("wm size", SCREEN), ("am start", "Status: ok\n")]);
         assert_eq!(light(&phone, 3000).unwrap().as_deref(), Some("com.sec.android.gallery3d"));
         let commands = phone.commands();
         assert_eq!(
             commands[0],
-            "settings put system screen_brightness_mode 0 && settings put system screen_brightness 255 \
-             && settings put system screen_off_timeout 86400000"
+            format!(
+                "settings put system accelerometer_rotation 0 && settings put system user_rotation 0 \
+                 && settings put system screen_brightness_mode 0 && settings put system screen_brightness 255 \
+                 && settings put system screen_off_timeout 86400000 && {SCREEN_AND_VIEWERS}"
+            )
         );
-        assert!(commands.iter().any(|c| c
-            == "am start -W -a android.intent.action.VIEW -t image/jpeg -d file:///sdcard/Download/plugcam-flash-3000.jpg -p com.sec.android.gallery3d"));
-        assert_eq!(commands.last().unwrap(), "input tap 360 760");
+        assert_eq!(
+            commands[1],
+            "am start -W -a android.intent.action.VIEW -t image/jpeg -d file:///sdcard/Download/plugcam-flash-3000.jpg -p com.sec.android.gallery3d"
+        );
+        assert_eq!(commands[2], "input tap 360 760");
+        assert_eq!(commands.len(), 3);
         let pushed = phone.pushed.borrow();
         assert_eq!(pushed[0].1, "/sdcard/Download/plugcam-flash-3000.jpg");
         assert!(pushed[0].0 > 100);
@@ -345,11 +361,12 @@ mod tests {
 
     #[test]
     fn without_a_known_viewer_any_viewer_opens_it_and_nothing_is_tapped() {
-        let phone = Fake::new(&[("wm size", "Physical size: 1080x2400"), ("pm list packages", "package:org.example\n")]);
+        let phone = Fake::new(&[("wm size", "Physical size: 1080x2400\npackage:org.example\n")]);
         assert_eq!(show(&phone, 6500), Ok(None));
         let commands = phone.commands();
-        assert!(commands.iter().any(|c| c.ends_with("plugcam-flash-6500.jpg")));
-        assert!(!commands.iter().any(|c| c.starts_with("input tap")));
+        assert_eq!(commands[0], SCREEN_AND_VIEWERS);
+        assert!(commands[1].ends_with("plugcam-flash-6500.jpg"));
+        assert_eq!(commands.len(), 2);
         let failing = Fake::new(&[("wm size", "Physical size: 1080x2400"), ("am start", "Error: Activity not started")]);
         assert!(show(&failing, 6500).is_err());
     }
@@ -357,28 +374,29 @@ mod tests {
     #[test]
     fn restore_puts_each_value_back_and_automatic_brightness_last() {
         let phone = Fake::new(&[]);
-        let saved = Saved { serial: "RF8".into(), brightness_mode: "1".into(), brightness: "97".into(), screen_off_timeout: "120000".into() };
-        restore(&phone, &saved).unwrap();
+        restore(&phone, &saved()).unwrap();
         assert_eq!(
             phone.commands(),
             ["settings put system screen_brightness 97 && settings put system screen_off_timeout 120000 \
+              && settings put system user_rotation 0 && settings put system accelerometer_rotation 1 \
               && settings put system screen_brightness_mode 1"]
         );
         let phone = Fake::new(&[]);
-        restore(&phone, &Saved { brightness_mode: "null".into(), ..saved }).unwrap();
+        restore(&phone, &Saved { brightness_mode: "null".into(), ..saved() }).unwrap();
         assert!(phone.commands()[0].ends_with("&& settings delete system screen_brightness_mode"));
     }
 
     #[test]
     fn close_backs_out_of_the_viewer_only_while_it_is_in_front() {
-        let front = Fake::new(&[(
-            "dumpsys activity",
-            "    mResumedActivity: ActivityRecord{b6eb5d8 u0 com.sec.android.gallery3d/com.samsung.android.gallery.app.activity.external.GalleryExternalActivity t43}",
-        )]);
-        close(&front, Some("com.sec.android.gallery3d")).unwrap();
-        assert_eq!(front.commands()[1], "input keyevent KEYCODE_BACK");
-        let behind = Fake::new(&[("dumpsys activity", "    mResumedActivity: ActivityRecord{1 u0 com.android.chrome/.Main t9}")]);
-        close(&behind, Some("com.sec.android.gallery3d")).unwrap();
-        assert_eq!(behind.commands()[1], "rm -f /sdcard/Download/plugcam-flash-*.jpg");
+        let phone = Fake::new(&[]);
+        close(&phone, Some("com.sec.android.gallery3d")).unwrap();
+        assert_eq!(
+            phone.commands(),
+            ["dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q ' com.sec.android.gallery3d/' \
+              && input keyevent KEYCODE_BACK; rm -f /sdcard/Download/plugcam-flash-*.jpg"]
+        );
+        let phone = Fake::new(&[]);
+        close(&phone, None).unwrap();
+        assert_eq!(phone.commands(), ["rm -f /sdcard/Download/plugcam-flash-*.jpg"]);
     }
 }

@@ -488,6 +488,8 @@ mod tests {
             brightness_mode: "1".into(),
             brightness: "97".into(),
             screen_off_timeout: "120000".into(),
+            auto_rotate: "1".into(),
+            rotation: "0".into(),
         };
         let settings = Settings { flash_restore: Some(saved), ..Settings::default() };
         let json = serde_json::to_value(&settings).unwrap();
