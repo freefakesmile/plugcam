@@ -142,6 +142,8 @@ pub struct Settings {
     pub detailed_log: bool,
     /// Colour temperature of the screen flash, one of `flash::KELVINS`.
     pub flash_kelvin: u32,
+    /// Strength of the screen flash in percent, one of `flash::LEVELS`.
+    pub flash_level: u32,
     /// Phone settings the screen flash changed and has not put back yet (see `flash::Saved`).
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_option")]
     pub flash_restore: Option<crate::flash::Saved>,
@@ -233,6 +235,7 @@ impl Default for Settings {
             forgotten_wifi: Vec::new(),
             detailed_log: false,
             flash_kelvin: crate::flash::DEFAULT_KELVIN,
+            flash_level: crate::flash::DEFAULT_LEVEL,
             flash_restore: None,
         }
     }
@@ -288,6 +291,9 @@ impl Settings {
         self.mic_gain = self.mic_gain.min(200);
         if !crate::flash::KELVINS.contains(&self.flash_kelvin) {
             self.flash_kelvin = d.flash_kelvin;
+        }
+        if !crate::flash::LEVELS.contains(&self.flash_level) {
+            self.flash_level = d.flash_level;
         }
         self.color = self.color.clamped();
         self.crop = self.crop.clamped();
@@ -479,6 +485,17 @@ mod tests {
         assert_eq!(load("{}"), 6500);
         assert_eq!(load(r#"{"flashKelvin": 5000}"#), 6500);
         assert_eq!(load(r#"{"flashKelvin": 3000}"#), 3000);
+
+        for flash_level in crate::flash::LEVELS {
+            let settings = Settings { flash_level, ..Settings::default() };
+            let json = serde_json::to_value(&settings).unwrap();
+            assert_eq!(json["flashLevel"], flash_level);
+            assert_eq!(serde_json::from_value::<Settings>(json).unwrap().sanitized(), settings);
+        }
+        let level = |json: &str| serde_json::from_str::<Settings>(json).unwrap().sanitized().flash_level;
+        assert_eq!(level("{}"), 100);
+        assert_eq!(level(r#"{"flashLevel": 60}"#), 100);
+        assert_eq!(level(r#"{"flashLevel": 50}"#), 50);
     }
 
     #[test]

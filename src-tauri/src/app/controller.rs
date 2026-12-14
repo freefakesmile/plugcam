@@ -160,10 +160,12 @@ pub enum FlashProblem {
     Failed,
 }
 
-/// The flash shining on a phone: what to put back, and the viewer showing the colour.
+/// The flash shining on a phone: what to put back, the viewer showing the colour, and how.
 struct Lit {
     saved: Saved,
     viewer: Option<String>,
+    kelvin: u32,
+    level: u32,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -1156,31 +1158,35 @@ impl Controller {
         Ok(())
     }
 
-    /// Turns the screen flash on the active phone on or off; on while on shows the colour
-    /// chosen since.
+    /// Turns the screen flash on the active phone on or off; on while on takes up the colour and
+    /// strength chosen since.
     pub fn set_flash(&self, on: bool) -> Result<(), String> {
         let mut lit = self.flash.lock().unwrap();
         let Some(adb) = self.adb.as_ref() else {
             return if on { Err(ADB_MISSING.into()) } else { Ok(()) };
         };
-        let (serial, kelvin) = {
+        let (serial, kelvin, level) = {
             let st = self.state.lock().unwrap();
             let active = st.active(&self.forgotten.lock().unwrap()).filter(|d| d.is_ready()).map(|d| d.serial.clone());
-            (active, st.settings.flash_kelvin)
+            (active, st.settings.flash_kelvin, st.settings.flash_level)
         };
         if let Some(current) = lit.as_mut().filter(|l| on && serial.as_deref() == Some(l.saved.serial.as_str())) {
             let phone = AdbPhone { adb, serial: &current.saved.serial };
-            let shown = flash::close(&phone, current.viewer.as_deref()).and_then(|()| flash::show(&phone, kelvin));
-            return match shown {
-                Ok(viewer) => {
-                    current.viewer = viewer;
-                    Ok(())
-                }
-                Err(e) => {
-                    log::warn!("flash: new colour: {e}");
-                    Err(e)
-                }
+            let changed = if current.kelvin != kelvin {
+                flash::close(&phone, current.viewer.as_deref())
+                    .and_then(|()| flash::show(&phone, kelvin, level))
+                    .map(|viewer| current.viewer = viewer)
+            } else if current.level != level {
+                flash::set_level(&phone, level)
+            } else {
+                Ok(())
             };
+            if let Err(e) = &changed {
+                log::warn!("flash: new colour or strength: {e}");
+            } else {
+                (current.kelvin, current.level) = (kelvin, level);
+            }
+            return changed;
         }
         if let Some(old) = lit.take() {
             self.put_flash_back(adb, &old.saved, old.viewer.as_deref());
@@ -1205,10 +1211,14 @@ impl Controller {
         // Kept in the settings file first, so the phone gets its settings back even if it goes
         // away or the app ends while lit.
         self.remember_flash(Some(saved.clone()));
-        match flash::light(&phone, kelvin) {
+        match flash::light(&phone, kelvin, level) {
             Ok(viewer) => {
-                log::info!("flash: on at {kelvin} K (was brightness {} mode {})", saved.brightness, saved.brightness_mode);
-                *lit = Some(Lit { saved, viewer });
+                log::info!(
+                    "flash: on at {kelvin} K, {level}% (was brightness {} mode {})",
+                    saved.brightness,
+                    saved.brightness_mode
+                );
+                *lit = Some(Lit { saved, viewer, kelvin, level });
                 self.show_flash(FlashView { on: true, problem: None });
                 Ok(())
             }

@@ -25,7 +25,7 @@
     ExternalLink,
   } from "@lucide/svelte";
   import * as api from "./api";
-  import type { Snapshot, CameraView, UpdateView, OutputAspect, TierOption, FlashKelvin } from "./api";
+  import type { Snapshot, CameraView, UpdateView, OutputAspect, TierOption, FlashKelvin, FlashLevel } from "./api";
   import { cropEdit } from "./cropEdit.svelte";
   import { t } from "./i18n";
   import { holdRepeat } from "./holdRepeat";
@@ -101,6 +101,10 @@
   } as const satisfies Record<FlashKelvin, string>;
   async function setFlashKelvin(flashKelvin: FlashKelvin) {
     await api.updateSettings({ flashKelvin });
+    if (snap.flash.on) await api.setFlash(true);
+  }
+  async function setFlashLevel(flashLevel: FlashLevel) {
+    await api.updateSettings({ flashLevel });
     if (snap.flash.on) await api.setFlash(true);
   }
   const sizeKey = (w: number, h: number) => `${w}x${h}`;
@@ -478,6 +482,11 @@
       value={s.flashKelvin}
       onchange={setFlashKelvin}
       options={api.FLASH_KELVINS.map((k) => ({ value: k, label: t(FLASH_LABELS[k]), title: `${k} K` }))} />
+    <Segmented
+      label={t("flash.level")}
+      value={s.flashLevel}
+      onchange={setFlashLevel}
+      options={api.FLASH_LEVELS.map((l) => ({ value: l, label: `${l}%` }))} />
   </section>
 
   <section class="section">
