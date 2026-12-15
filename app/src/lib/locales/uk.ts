@@ -16,6 +16,8 @@ const uk: Messages = {
   "status.waitingPicked": "Чекаємо на {name}",
   "status.waitingPicked.hint": "Підключіть цей телефон або виберіть інший",
   "status.waitingPicked.other": "Підключено інший телефон",
+  "status.pickPhone": "Під'єднано кілька пристроїв",
+  "status.pickPhone.hint": "Виберіть телефон, який буде камерою",
   "status.standby": "Готово: увімкнеться, коли застосунок відкриє камеру",
   "status.standby.hint": "Камера телефона вимкнена, доки Zoom, Meet чи інший застосунок не почне використовувати «Plugcam Camera»",
   "status.connecting": "Підключення…",

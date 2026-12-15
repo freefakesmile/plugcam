@@ -2,7 +2,7 @@
   import * as api from "./api";
   import type { Snapshot } from "./api";
   import { t } from "./i18n";
-  import { isNoPermissions, micAppName } from "./status";
+  import { isNoPermissions, micAppName, phonesToPick } from "./status";
   import { Check, CircleAlert, CircleCheck, Info, ExternalLink, LoaderCircle } from "@lucide/svelte";
 
   let { snap, ondone }: { snap: Snapshot; ondone: () => void } = $props();
@@ -11,6 +11,8 @@
   const connected = $derived(snap.device?.state === "device");
   const unauthorized = $derived(snap.device?.state === "unauthorized");
   const noPermissions = $derived(!!snap.device && isNoPermissions(snap.device.state));
+  // Two devices on cables (a phone and a headset, say): the user picks which one is the camera.
+  const toPick = $derived(phonesToPick(snap));
   const titles = ["wiz.1.title", "wiz.2.title", "wiz.3.title", "wiz.4.title"] as const;
   const texts = ["wiz.1.text", "wiz.2.text", "wiz.3.text", "wiz.4.text"] as const;
 
@@ -107,12 +109,24 @@
         {:else if noPermissions}
           <Info size={16} />
           <span>{t("status.noPermissions.hint")}</span>
+        {:else if toPick.length > 0}
+          <Info size={16} />
+          <span>{t("status.pickPhone.hint")}</span>
         {:else}
           <LoaderCircle size={16} class="spin" />
           <span>{t("status.noPhone")}</span>
         {/if}
       </div>
-      {#if !connected && snap.os === "windows"}
+      {#if toPick.length > 0}
+        <div class="pick" role="group" aria-label={t("status.pickPhone")}>
+          {#each toPick as d (d.serial)}
+            <button class="btn" onclick={() => api.selectPhone(d.serial)}>
+              {t("phones.useOther", { name: d.name ?? d.model ?? d.serial })}
+            </button>
+          {/each}
+        </div>
+      {/if}
+      {#if !connected && toPick.length === 0 && snap.os === "windows"}
         <button class="text-btn ext" onclick={() => api.openUrl("https://developer.android.com/studio/run/win-usb")}>
           {t("wiz.3.driver")} <ExternalLink size={14} />
         </button>
@@ -306,6 +320,12 @@
     border-radius: 8px;
     background: var(--control);
     border: 1px solid var(--stroke);
+  }
+  .pick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
   }
   .live.ok {
     background: var(--ok-soft);

@@ -16,6 +16,8 @@ const zhCN: Messages = {
   "status.waitingPicked": "正在等待 {name}",
   "status.waitingPicked.hint": "请连接这台手机，或选择其他手机",
   "status.waitingPicked.other": "已连接其他手机",
+  "status.pickPhone": "已连接多台设备",
+  "status.pickPhone.hint": "请选择用作摄像头的手机",
   "status.standby": "就绪：应用打开摄像头时开始",
   "status.standby.hint": "在 Zoom、Meet 或其他应用使用“Plugcam Camera”之前，手机摄像头保持关闭",
   "status.connecting": "正在连接…",

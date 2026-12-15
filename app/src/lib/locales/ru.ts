@@ -16,6 +16,8 @@ const ru: Messages = {
   "status.waitingPicked": "Ждём {name}",
   "status.waitingPicked.hint": "Подключите этот телефон или выберите другой",
   "status.waitingPicked.other": "Подключён другой телефон",
+  "status.pickPhone": "Подключено несколько устройств",
+  "status.pickPhone.hint": "Выберите телефон, который будет камерой",
   "status.standby": "Готово: включится, когда приложение откроет камеру",
   "status.standby.hint": "Камера телефона выключена, пока Zoom, Meet или другое приложение не начнёт использовать «Plugcam Camera»",
   "status.connecting": "Подключение…",

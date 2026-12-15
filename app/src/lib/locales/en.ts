@@ -16,6 +16,8 @@ const en = {
   "status.waitingPicked": "Waiting for {name}",
   "status.waitingPicked.hint": "Connect this phone, or choose another",
   "status.waitingPicked.other": "Another phone is connected",
+  "status.pickPhone": "Several devices are connected",
+  "status.pickPhone.hint": "Choose the phone to use as the camera",
   "status.standby": "Ready: starts when an app opens the camera",
   "status.standby.hint": "The phone’s camera is off until Zoom, Meet or another app uses “Plugcam Camera”",
   "status.connecting": "Connecting…",

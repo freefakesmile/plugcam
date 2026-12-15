@@ -16,6 +16,8 @@ const fr: Messages = {
   "status.waitingPicked": "En attente de {name}",
   "status.waitingPicked.hint": "Connectez ce téléphone ou choisissez-en un autre",
   "status.waitingPicked.other": "Un autre téléphone est connecté",
+  "status.pickPhone": "Plusieurs appareils sont connectés",
+  "status.pickPhone.hint": "Choisissez le téléphone à utiliser comme caméra",
   "status.standby": "Prête : démarre quand une app ouvre la caméra",
   "status.standby.hint": "La caméra du téléphone reste éteinte jusqu’à ce que Zoom, Meet ou une autre app utilise « Plugcam Camera »",
   "status.connecting": "Connexion…",

@@ -16,6 +16,8 @@ const de: Messages = {
   "status.waitingPicked": "Warte auf {name}",
   "status.waitingPicked.hint": "Verbinde dieses Smartphone oder wähle ein anderes",
   "status.waitingPicked.other": "Ein anderes Smartphone ist verbunden",
+  "status.pickPhone": "Mehrere Geräte verbunden",
+  "status.pickPhone.hint": "Wähle das Handy, das als Kamera dienen soll",
   "status.standby": "Bereit: startet, wenn eine App die Kamera öffnet",
   "status.standby.hint": "Die Handykamera bleibt aus, bis Zoom, Meet oder eine andere App „Plugcam Camera“ nutzt",
   "status.connecting": "Verbinde…",

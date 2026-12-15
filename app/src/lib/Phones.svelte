@@ -25,7 +25,11 @@
   let addressOpen = $state(false);
   let addressInput = $state<HTMLInputElement>();
 
-  const usbPhone = $derived(snap.devices.find((d) => d.state === "device" && !d.wifi) ?? null);
+  // With several on cables, the picked one (adb::ambiguous): which to move must not be a guess.
+  const usbPhones = $derived(snap.devices.filter((d) => d.state === "device" && !d.wifi));
+  const usbPhone = $derived(
+    usbPhones.length === 1 ? usbPhones[0] : (usbPhones.find((d) => d.serial === snap.settings.phone) ?? null),
+  );
   const current = $derived(snap.device?.serial ?? null);
   const remembered = $derived(new Map(snap.wifiPhones.filter((p) => p.serial).map((p) => [p.serial!, p])));
   const offline = $derived(snap.wifiPhones.filter((p) => !p.serial));
@@ -255,7 +259,7 @@
           {#if busy}<LoaderCircle size={18} class="spin" />{/if}
           {t("wifi.cable.go")}
         </button>
-        {#if !usbPhone}<p class="row-hint">{t("wifi.err.noUsbPhone")}</p>{/if}
+        {#if !usbPhone}<p class="row-hint">{t(usbPhones.length > 1 ? "status.pickPhone.hint" : "wifi.err.noUsbPhone")}</p>{/if}
       {/if}
 
       {#if error}

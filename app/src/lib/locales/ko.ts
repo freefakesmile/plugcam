@@ -16,6 +16,8 @@ const ko: Messages = {
   "status.waitingPicked": "{name} 기다리는 중",
   "status.waitingPicked.hint": "이 휴대폰을 연결하거나 다른 휴대폰을 선택하세요",
   "status.waitingPicked.other": "다른 휴대폰이 연결되어 있습니다",
+  "status.pickPhone": "여러 기기가 연결되어 있습니다",
+  "status.pickPhone.hint": "카메라로 사용할 휴대폰을 선택하세요",
   "status.standby": "준비됨: 앱이 카메라를 열면 시작됩니다",
   "status.standby.hint": "Zoom, Meet 등의 앱이 “Plugcam Camera”를 사용할 때까지 휴대폰 카메라는 꺼져 있습니다",
   "status.connecting": "연결 중…",

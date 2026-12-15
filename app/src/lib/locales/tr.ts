@@ -16,6 +16,8 @@ const tr: Messages = {
   "status.waitingPicked": "{name} bekleniyor",
   "status.waitingPicked.hint": "Bu telefonu bağlayın veya başka bir telefon seçin",
   "status.waitingPicked.other": "Başka bir telefon bağlı",
+  "status.pickPhone": "Birden fazla cihaz bağlı",
+  "status.pickPhone.hint": "Kamera olarak kullanılacak telefonu seçin",
   "status.standby": "Hazır: bir uygulama kamerayı açınca başlar",
   "status.standby.hint": "Zoom, Meet veya başka bir uygulama “Plugcam Camera”yı kullanana kadar telefon kamerası kapalı kalır",
   "status.connecting": "Bağlanıyor…",

@@ -16,6 +16,8 @@ const ja: Messages = {
   "status.waitingPicked": "{name} を待っています",
   "status.waitingPicked.hint": "このスマートフォンを接続するか、別のスマートフォンを選んでください",
   "status.waitingPicked.other": "別のスマートフォンが接続されています",
+  "status.pickPhone": "複数のデバイスが接続されています",
+  "status.pickPhone.hint": "カメラとして使うスマートフォンを選んでください",
   "status.standby": "準備完了：アプリがカメラを開くと開始します",
   "status.standby.hint": "Zoom や Meet などのアプリが「Plugcam Camera」を使うまで、スマホのカメラはオフのままです",
   "status.connecting": "接続中…",

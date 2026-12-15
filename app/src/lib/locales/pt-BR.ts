@@ -16,6 +16,8 @@ const ptBR: Messages = {
   "status.waitingPicked": "Aguardando {name}",
   "status.waitingPicked.hint": "Conecte este celular ou escolha outro",
   "status.waitingPicked.other": "Outro celular está conectado",
+  "status.pickPhone": "Vários dispositivos conectados",
+  "status.pickPhone.hint": "Escolha o celular que será a câmera",
   "status.standby": "Pronta: começa quando um app abrir a câmera",
   "status.standby.hint": "A câmera do celular fica desligada até o Zoom, o Meet ou outro app usar a “Plugcam Camera”",
   "status.connecting": "Conectando…",

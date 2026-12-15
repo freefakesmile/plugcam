@@ -746,7 +746,7 @@ impl From<String> for StreamEnd {
 }
 
 /// The phone to stream from: `preferred` only when it is ready (never traded for another one),
-/// or with `None`, the first ready phone, USB first.
+/// or with `None`, the first ready phone, USB first (none while two are on cables: see `adb::choose`).
 fn pick_device(adb: &Adb, preferred: Option<&str>, wanted: &impl Fn(&str) -> bool) -> Result<Option<Device>, String> {
     let mut devices = adb.devices().map_err(|e| e.to_string())?;
     devices.retain(|d| wanted(&d.serial));

@@ -85,6 +85,13 @@ export function otherReadyPhones(s: Snapshot): DeviceView[] {
   return s.devices.filter((d) => d.state === "device" && d.serial !== current);
 }
 
+/** Phones on cables to choose from when none is picked and more than one is ready (adb::ambiguous). */
+export function phonesToPick(s: Snapshot): DeviceView[] {
+  if (s.settings.phone !== null) return [];
+  const ready = s.devices.filter((d) => d.state === "device" && !d.wifi);
+  return ready.length > 1 ? ready : [];
+}
+
 /** Installed Windows build whose virtual camera DLL is unregistered; mic-only still works. */
 export function installedCameraMissing(s: Snapshot): boolean {
   return s.os === "windows" && !s.portable && s.cameraMissing;
@@ -113,6 +120,9 @@ export function statusInfo(s: Snapshot): StatusInfo {
         title: t("status.waitingPicked", { name: picked }),
         hint: t(hasOther ? "status.waitingPicked.other" : "status.waitingPicked.hint"),
       };
+    }
+    if (phonesToPick(s).length > 0) {
+      return { tone: "warn", title: t("status.pickPhone"), hint: t("status.pickPhone.hint") };
     }
     return { tone: "idle", title: t("status.noPhone"), hint: t("status.noPhone.hint") };
   }

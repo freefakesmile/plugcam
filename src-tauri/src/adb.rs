@@ -586,8 +586,16 @@ pub fn choose<'a>(devices: impl IntoIterator<Item = &'a Device>, preferred: Opti
     let ready: Vec<&Device> = devices.into_iter().filter(|d| d.is_ready()).collect();
     match preferred {
         Some(p) => ready.into_iter().find(|d| d.serial == p),
+        // Two devices on cables (a phone and a VR headset, say): taking the first one would
+        // often take the wrong one, so nothing is taken until the user picks.
+        None if ambiguous(ready.iter().copied()) => None,
         None => ready.iter().copied().find(|d| !d.is_wifi()).or_else(|| ready.first().copied()),
     }
+}
+
+/// More than one ready device on a cable, so with no phone picked it is not clear which is meant.
+pub fn ambiguous<'a>(devices: impl IntoIterator<Item = &'a Device>) -> bool {
+    devices.into_iter().filter(|d| d.is_ready() && !d.is_wifi()).count() > 1
 }
 
 /// States `adb devices` prints after the serial. mDNS serials can contain spaces
@@ -980,6 +988,22 @@ mod tests {
         assert!(choose(&list, Some("abc")).is_none());
         assert!(choose(&list, Some("gone")).is_none());
         assert!(choose(&list[1..2], None).is_none());
+    }
+
+    #[test]
+    fn two_phones_on_cables_wait_for_a_pick() {
+        let d = |serial: &str, state: &str| Device { serial: serial.into(), state: state.into(), model: None, transport_id: None };
+        let list = [d("quest", "device"), d("phone", "device"), d("1.2.3.4:5555", "device")];
+        assert!(ambiguous(&list));
+        assert!(choose(&list, None).is_none());
+        assert_eq!(choose(&list, Some("phone")).unwrap().serial, "phone");
+        // One on a cable and one over Wi-Fi: the cable one, as before.
+        assert!(!ambiguous(&list[1..]));
+        assert_eq!(choose(&list[1..], None).unwrap().serial, "phone");
+        // A second one that is not ready does not count.
+        let list = [d("quest", "unauthorized"), d("phone", "device")];
+        assert!(!ambiguous(&list));
+        assert_eq!(choose(&list, None).unwrap().serial, "phone");
     }
 
     #[test]

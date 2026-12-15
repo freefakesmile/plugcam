@@ -1792,7 +1792,9 @@ impl Controller {
         let (serial, name) = {
             let st = self.state.lock().unwrap();
             let usb = st.devices.iter().filter(|d| d.is_ready() && !d.is_wifi());
-            let chosen = usb.clone().find(|d| st.settings.phone.as_ref() == Some(&d.serial)).or(usb.clone().next());
+            let picked = usb.clone().find(|d| st.settings.phone.as_ref() == Some(&d.serial));
+            // Two on cables and neither picked: the page asks to pick one first.
+            let chosen = picked.or_else(|| if usb.clone().count() == 1 { usb.clone().next() } else { None });
             let d = chosen.ok_or("noUsbPhone")?;
             (d.serial.clone(), st.phones.get(&d.serial).and_then(|p| p.name.clone()))
         };
@@ -2196,6 +2198,10 @@ impl State {
             }
             None => {
                 let usable = || self.devices.iter().filter(|d| wanted(&d.serial));
+                // Several phones on cables: none is active until the user picks one.
+                if adb::ambiguous(usable()) {
+                    return None;
+                }
                 adb::choose(usable(), None).or_else(|| usable().next())
             }
         }
